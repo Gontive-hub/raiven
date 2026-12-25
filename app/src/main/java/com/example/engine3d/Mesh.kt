@@ -1,0 +1,568 @@
+package com.example.engine3d
+
+import android.content.Context
+import android.opengl.GLES20
+import com.example.game.ZoneId
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Interleaved vertex format: pos(3) + normal(3) + color(4) = 10 floats (40 bytes)
+ */
+class Mesh(data: FloatArray) {
+    val vertexCount: Int = data.size / FLOATS_PER_VERTEX
+    private val buffer: FloatBuffer
+
+    init {
+        val bb = ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder())
+        buffer = bb.asFloatBuffer().apply {
+            put(data)
+            position(0)
+        }
+    }
+
+    fun draw(aPos: Int, aNormal: Int, aColor: Int) {
+        val stride = FLOATS_PER_VERTEX * 4
+        buffer.position(0)
+        GLES20.glEnableVertexAttribArray(aPos)
+        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, buffer)
+
+        if (aNormal >= 0) {
+            buffer.position(3)
+            GLES20.glEnableVertexAttribArray(aNormal)
+            GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, stride, buffer)
+        }
+        if (aColor >= 0) {
+            buffer.position(6)
+            GLES20.glEnableVertexAttribArray(aColor)
+            GLES20.glVertexAttribPointer(aColor, 4, GLES20.GL_FLOAT, false, stride, buffer)
+        }
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertexCount)
+    }
+
+    companion object {
+        const val FLOATS_PER_VERTEX = 10
+    }
+}
+
+/**
+ * Compact GPU-resident indexed mesh loaded from 'SVLG' binary (snow_village.bin).
+ * Renders an entire 60K-triangle stylized vertex-colored scene in 1 single draw call!
+ */
+class SnowVillageMesh private constructor(
+    private val vboId: Int,
+    private val iboId: Int,
+    private val indexCount: Int
+) {
+    fun draw(aPos: Int, aNormal: Int, aColor: Int) {
+        val stride = Mesh.FLOATS_PER_VERTEX * 4
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vboId)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, iboId)
+        GLES20.glEnableVertexAttribArray(aPos)
+        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, 0)
+        if (aNormal >= 0) {
+            GLES20.glEnableVertexAttribArray(aNormal)
+            GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, stride, 12)
+        }
+        if (aColor >= 0) {
+            GLES20.glEnableVertexAttribArray(aColor)
+            GLES20.glVertexAttribPointer(aColor, 4, GLES20.GL_FLOAT, false, stride, 24)
+        }
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, 0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+    }
+
+    fun release() {
+        GLES20.glDeleteBuffers(2, intArrayOf(vboId, iboId), 0)
+    }
+
+    companion object {
+        fun loadFromAssets(context: Context, assetPath: String): SnowVillageMesh? {
+            return try {
+                val bytes = context.assets.open(assetPath).use { it.readBytes() }
+                if (bytes.size < 38) return null
+                val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                if (buf.get() != 'S'.code.toByte() || buf.get() != 'V'.code.toByte() ||
+                    buf.get() != 'L'.code.toByte() || buf.get() != 'G'.code.toByte()
+                ) return null
+                val ver = buf.short.toInt() and 0xFFFF
+                if (ver != 1) return null
+                val vc = buf.int
+                val tc = buf.int
+                val minX = buf.float; val minY = buf.float; val minZ = buf.float
+                val sx = buf.float; val sy = buf.float; val sz = buf.float
+                val inv65535 = 1f / 65535f
+                val inv127 = 1f / 127f
+                val inv255 = 1f / 255f
+
+                val verts = FloatArray(vc * Mesh.FLOATS_PER_VERTEX)
+                for (i in 0 until vc) {
+                    val qx = buf.short.toInt() and 0xFFFF
+                    val qy = buf.short.toInt() and 0xFFFF
+                    val qz = buf.short.toInt() and 0xFFFF
+                    val nx = buf.get().toFloat() * inv127
+                    val ny = buf.get().toFloat() * inv127
+                    val nz = buf.get().toFloat() * inv127
+                    val r = (buf.get().toInt() and 0xFF) * inv255
+                    val g = (buf.get().toInt() and 0xFF) * inv255
+                    val b = (buf.get().toInt() and 0xFF) * inv255
+                    val o = i * Mesh.FLOATS_PER_VERTEX
+                    verts[o] = minX + qx * inv65535 * sx
+                    verts[o + 1] = minY + qy * inv65535 * sy
+                    verts[o + 2] = minZ + qz * inv65535 * sz
+                    verts[o + 3] = nx
+                    verts[o + 4] = ny
+                    verts[o + 5] = nz
+                    verts[o + 6] = r
+                    verts[o + 7] = g
+                    verts[o + 8] = b
+                    verts[o + 9] = 1f
+                }
+
+                val idxCount = tc * 3
+                val idxBytes = ByteBuffer.allocateDirect(idxCount * 2).order(ByteOrder.nativeOrder())
+                val idxShort = idxBytes.asShortBuffer()
+                for (i in 0 until idxCount) {
+                    idxShort.put(buf.short)
+                }
+                idxShort.position(0)
+
+                val vboBuf = ByteBuffer.allocateDirect(verts.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                vboBuf.put(verts).position(0)
+
+                val ids = IntArray(2)
+                GLES20.glGenBuffers(2, ids, 0)
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0])
+                GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, verts.size * 4, vboBuf, GLES20.GL_STATIC_DRAW)
+                GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ids[1])
+                GLES20.glBufferData(GLES20.GL_ELEMENT_ARRAY_BUFFER, idxCount * 2, idxShort, GLES20.GL_STATIC_DRAW)
+                GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+
+                SnowVillageMesh(ids[0], ids[1], idxCount)
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}
+
+class MeshBuilder {
+    private val data = ArrayList<Float>(1024)
+
+    fun vertex(
+        x: Float, y: Float, z: Float,
+        nx: Float, ny: Float, nz: Float,
+        r: Float, g: Float, b: Float, a: Float = 1f
+    ) {
+        data.add(x); data.add(y); data.add(z)
+        data.add(nx); data.add(ny); data.add(nz)
+        data.add(r); data.add(g); data.add(b); data.add(a)
+    }
+
+    fun triangleFlat(
+        x1: Float, y1: Float, z1: Float,
+        x2: Float, y2: Float, z2: Float,
+        x3: Float, y3: Float, z3: Float,
+        r: Float, g: Float, b: Float, a: Float = 1f
+    ) {
+        val ux = x2 - x1; val uy = y2 - y1; val uz = z2 - z1
+        val vx = x3 - x1; val vy = y3 - y1; val vz = z3 - z1
+        var nx = uy * vz - uz * vy
+        var ny = uz * vx - ux * vz
+        var nz = ux * vy - uy * vx
+        val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
+        nx /= len; ny /= len; nz /= len
+        vertex(x1, y1, z1, nx, ny, nz, r, g, b, a)
+        vertex(x2, y2, z2, nx, ny, nz, r, g, b, a)
+        vertex(x3, y3, z3, nx, ny, nz, r, g, b, a)
+    }
+
+    fun quadFlat(
+        x1: Float, y1: Float, z1: Float,
+        x2: Float, y2: Float, z2: Float,
+        x3: Float, y3: Float, z3: Float,
+        x4: Float, y4: Float, z4: Float,
+        r: Float, g: Float, b: Float, a: Float = 1f
+    ) {
+        triangleFlat(x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, a)
+        triangleFlat(x1, y1, z1, x3, y3, z3, x4, y4, z4, r, g, b, a)
+    }
+
+    fun addBox(
+        cx: Float, cy: Float, cz: Float,
+        sx: Float, sy: Float, sz: Float,
+        r: Float, g: Float, b: Float, a: Float = 1f
+    ) {
+        val hx = sx * 0.5f; val hy = sy * 0.5f; val hz = sz * 0.5f
+        val x0 = cx - hx; val x1 = cx + hx
+        val y0 = cy - hy; val y1 = cy + hy
+        val z0 = cz - hz; val z1 = cz + hz
+        // Front (+Z)
+        quadFlat(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, r, g, b, a)
+        // Back (-Z)
+        quadFlat(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, r, g, b, a)
+        // Right (+X)
+        quadFlat(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, r, g, b, a)
+        // Left (-X)
+        quadFlat(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, r, g, b, a)
+        // Top (+Y)
+        quadFlat(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, r, g, b, a)
+        // Bottom (-Y)
+        quadFlat(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r, g, b, a)
+    }
+
+    fun addCylinder(
+        cx: Float, yBottom: Float, cz: Float,
+        rBottom: Float, rTop: Float, height: Float,
+        segments: Int,
+        r: Float, g: Float, b: Float, a: Float = 1f,
+        capTop: Boolean = true, capBottom: Boolean = true
+    ) {
+        val yTop = yBottom + height
+        for (i in 0 until segments) {
+            val a0 = (i.toDouble() / segments) * 2.0 * PI
+            val a1 = ((i + 1).toDouble() / segments) * 2.0 * PI
+            val c0 = cos(a0).toFloat(); val s0 = sin(a0).toFloat()
+            val c1 = cos(a1).toFloat(); val s1 = sin(a1).toFloat()
+
+            val bx0 = cx + c0 * rBottom; val bz0 = cz + s0 * rBottom
+            val bx1 = cx + c1 * rBottom; val bz1 = cz + s1 * rBottom
+            val tx0 = cx + c0 * rTop; val tz0 = cz + s0 * rTop
+            val tx1 = cx + c1 * rTop; val tz1 = cz + s1 * rTop
+
+            val slope = (rBottom - rTop) / height.coerceAtLeast(0.001f)
+            val nLen = sqrt(1f + slope * slope)
+            val n0x = c0 / nLen; val n0z = s0 / nLen; val ny = slope / nLen
+            val n1x = c1 / nLen; val n1z = s1 / nLen
+
+            vertex(bx0, yBottom, bz0, n0x, ny, n0z, r, g, b, a)
+            vertex(bx1, yBottom, bz1, n1x, ny, n1z, r, g, b, a)
+            vertex(tx1, yTop, tz1, n1x, ny, n1z, r, g, b, a)
+
+            vertex(bx0, yBottom, bz0, n0x, ny, n0z, r, g, b, a)
+            vertex(tx1, yTop, tz1, n1x, ny, n1z, r, g, b, a)
+            vertex(tx0, yTop, tz0, n0x, ny, n0z, r, g, b, a)
+
+            if (capTop && rTop > 0.001f) {
+                vertex(cx, yTop, cz, 0f, 1f, 0f, r, g, b, a)
+                vertex(tx1, yTop, tz1, 0f, 1f, 0f, r, g, b, a)
+                vertex(tx0, yTop, tz0, 0f, 1f, 0f, r, g, b, a)
+            }
+            if (capBottom && rBottom > 0.001f) {
+                vertex(cx, yBottom, cz, 0f, -1f, 0f, r, g, b, a)
+                vertex(bx0, yBottom, bz0, 0f, -1f, 0f, r, g, b, a)
+                vertex(bx1, yBottom, bz1, 0f, -1f, 0f, r, g, b, a)
+            }
+        }
+    }
+
+    fun addCone(
+        cx: Float, yBottom: Float, cz: Float,
+        radius: Float, height: Float,
+        segments: Int,
+        r: Float, g: Float, b: Float, a: Float = 1f
+    ) = addCylinder(cx, yBottom, cz, radius, 0.001f, height, segments, r, g, b, a, capTop = false, capBottom = true)
+
+    fun addSphere(
+        cx: Float, cy: Float, cz: Float,
+        rx: Float, ry: Float, rz: Float,
+        latSteps: Int, lonSteps: Int,
+        r: Float, g: Float, b: Float, a: Float = 1f
+    ) {
+        for (i in 0 until latSteps) {
+            val theta0 = PI * i / latSteps
+            val theta1 = PI * (i + 1) / latSteps
+            val st0 = sin(theta0).toFloat(); val ct0 = cos(theta0).toFloat()
+            val st1 = sin(theta1).toFloat(); val ct1 = cos(theta1).toFloat()
+            for (j in 0 until lonSteps) {
+                val phi0 = 2.0 * PI * j / lonSteps
+                val phi1 = 2.0 * PI * (j + 1) / lonSteps
+                val cp0 = cos(phi0).toFloat(); val sp0 = sin(phi0).toFloat()
+                val cp1 = cos(phi1).toFloat(); val sp1 = sin(phi1).toFloat()
+
+                val nx00 = st0 * cp0; val ny00 = ct0; val nz00 = st0 * sp0
+                val nx01 = st0 * cp1; val ny01 = ct0; val nz01 = st0 * sp1
+                val nx10 = st1 * cp0; val ny10 = ct1; val nz10 = st1 * sp0
+                val nx11 = st1 * cp1; val ny11 = ct1; val nz11 = st1 * sp1
+
+                vertex(cx + nx00 * rx, cy + ny00 * ry, cz + nz00 * rz, nx00, ny00, nz00, r, g, b, a)
+                vertex(cx + nx10 * rx, cy + ny10 * ry, cz + nz10 * rz, nx10, ny10, nz10, r, g, b, a)
+                vertex(cx + nx11 * rx, cy + ny11 * ry, cz + nz11 * rz, nx11, ny11, nz11, r, g, b, a)
+
+                vertex(cx + nx00 * rx, cy + ny00 * ry, cz + nz00 * rz, nx00, ny00, nz00, r, g, b, a)
+                vertex(cx + nx11 * rx, cy + ny11 * ry, cz + nz11 * rz, nx11, ny11, nz11, r, g, b, a)
+                vertex(cx + nx01 * rx, cy + ny01 * ry, cz + nz01 * rz, nx01, ny01, nz01, r, g, b, a)
+            }
+        }
+    }
+
+    fun addDisc(
+        cx: Float, cy: Float, cz: Float,
+        radius: Float, segments: Int,
+        r: Float, g: Float, b: Float, a: Float = 1f
+    ) {
+        for (i in 0 until segments) {
+            val a0 = 2.0 * PI * i / segments
+            val a1 = 2.0 * PI * (i + 1) / segments
+            vertex(cx, cy, cz, 0f, 1f, 0f, r, g, b, a)
+            vertex(cx + cos(a1).toFloat() * radius, cy, cz + sin(a1).toFloat() * radius, 0f, 1f, 0f, r, g, b, a)
+            vertex(cx + cos(a0).toFloat() * radius, cy, cz + sin(a0).toFloat() * radius, 0f, 1f, 0f, r, g, b, a)
+        }
+    }
+
+    fun addRing(
+        cx: Float, cy: Float, cz: Float,
+        innerR: Float, outerR: Float,
+        segments: Int,
+        r: Float, g: Float, b: Float, a: Float = 1f
+    ) {
+        for (i in 0 until segments) {
+            val a0 = 2.0 * PI * i / segments
+            val a1 = 2.0 * PI * (i + 1) / segments
+            val c0 = cos(a0).toFloat(); val s0 = sin(a0).toFloat()
+            val c1 = cos(a1).toFloat(); val s1 = sin(a1).toFloat()
+            vertex(cx + c0 * innerR, cy, cz + s0 * innerR, 0f, 1f, 0f, r, g, b, a)
+            vertex(cx + c0 * outerR, cy, cz + s0 * outerR, 0f, 1f, 0f, r, g, b, a)
+            vertex(cx + c1 * outerR, cy, cz + s1 * outerR, 0f, 1f, 0f, r, g, b, a)
+
+            vertex(cx + c0 * innerR, cy, cz + s0 * innerR, 0f, 1f, 0f, r, g, b, a)
+            vertex(cx + c1 * outerR, cy, cz + s1 * outerR, 0f, 1f, 0f, r, g, b, a)
+            vertex(cx + c1 * innerR, cy, cz + s1 * innerR, 0f, 1f, 0f, r, g, b, a)
+        }
+    }
+
+    fun addRoofGable(
+        cx: Float, yBase: Float, cz: Float,
+        width: Float, height: Float, depth: Float,
+        r: Float, g: Float, b: Float
+    ) {
+        val hw = width * 0.5f; val hd = depth * 0.5f
+        val yTop = yBase + height
+        // Left slope
+        quadFlat(
+            cx - hw, yBase, cz + hd,
+            cx, yTop, cz + hd,
+            cx, yTop, cz - hd,
+            cx - hw, yBase, cz - hd,
+            r, g, b
+        )
+        // Right slope
+        quadFlat(
+            cx, yTop, cz + hd,
+            cx + hw, yBase, cz + hd,
+            cx + hw, yBase, cz - hd,
+            cx, yTop, cz - hd,
+            r, g, b
+        )
+        // Front gable
+        triangleFlat(cx - hw, yBase, cz + hd, cx + hw, yBase, cz + hd, cx, yTop, cz + hd, r * 0.8f, g * 0.8f, b * 0.8f)
+        // Back gable
+        triangleFlat(cx + hw, yBase, cz - hd, cx - hw, yBase, cz - hd, cx, yTop, cz - hd, r * 0.8f, g * 0.8f, b * 0.8f)
+    }
+
+    fun build(): Mesh {
+        val arr = FloatArray(data.size)
+        for (i in data.indices) arr[i] = data[i]
+        return Mesh(arr)
+    }
+}
+
+object TerrainMath {
+    private class HeightGrid(val n: Int, val min: Float, val max: Float, val data: FloatArray) {
+        fun sample(x: Float, z: Float): Float {
+            val span = (max - min).coerceAtLeast(1f)
+            val u = ((x - min) / span).coerceIn(0f, 1f) * (n - 1)
+            val v = ((z - min) / span).coerceIn(0f, 1f) * (n - 1)
+            val ix = u.toInt().coerceIn(0, n - 2)
+            val iz = v.toInt().coerceIn(0, n - 2)
+            val fx = u - ix
+            val fz = v - iz
+            val h00 = data[iz * n + ix]
+            val h10 = data[iz * n + ix + 1]
+            val h01 = data[(iz + 1) * n + ix]
+            val h11 = data[(iz + 1) * n + ix + 1]
+            val h0 = h00 + (h10 - h00) * fx
+            val h1 = h01 + (h11 - h01) * fx
+            return h0 + (h1 - h0) * fz
+        }
+    }
+
+    @Volatile private var winterGrid: HeightGrid? = null
+    @Volatile private var volcanoGrid: HeightGrid? = null
+
+    private fun loadHeightGrid(context: Context, assetPath: String): HeightGrid? {
+        return try {
+            val bytes = context.assets.open(assetPath).use { it.readBytes() }
+            if (bytes.size < 10) return null
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val n = buf.short.toInt() and 0xFFFF
+            val mn = buf.float
+            val mx = buf.float
+            if (n < 2 || bytes.size < 10 + n * n * 4) return null
+            val arr = FloatArray(n * n)
+            for (i in arr.indices) arr[i] = buf.float
+            HeightGrid(n, mn, mx, arr)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun loadWinterHeightMap(context: Context, assetPath: String = "models/winter_village_heights.bin") {
+        if (winterGrid == null) winterGrid = loadHeightGrid(context, assetPath)
+    }
+
+    fun releaseWinterHeightMap() {
+        winterGrid = null
+    }
+
+    fun loadVolcanoHeightMap(context: Context, assetPath: String = "models/volcano_island_heights.bin") {
+        if (volcanoGrid == null) volcanoGrid = loadHeightGrid(context, assetPath)
+    }
+
+    fun releaseVolcanoHeightMap() {
+        volcanoGrid = null
+    }
+
+    fun getHeight(zone: ZoneId, x: Float, z: Float): Float {
+        val dist = sqrt(x * x + z * z)
+        return when (zone) {
+            ZoneId.ROMINA -> {
+                // Keep village plaza flat around origin
+                val flatBlend = ((dist - 11f) / 10f).coerceIn(0f, 1f)
+                val hills = sin(x * 0.09f) * cos(z * 0.08f) * 1.4f +
+                    sin((x + z) * 0.045f) * 1.2f
+                val rim = ((dist - 44f) / 14f).coerceAtLeast(0f).let { it * it * 5.2f }
+                hills * flatBlend + rim
+            }
+            ZoneId.EMERALD_FOREST -> {
+                val spawnFlat = ((sqrt((x * x) + (z - 22f) * (z - 22f)) - 8f) / 8f).coerceIn(0f, 1f)
+                val wave = sin(x * 0.11f) * 1.2f + cos(z * 0.1f) * 1.3f + sin((x - z) * 0.06f) * 0.8f
+                val rim = ((dist - 45f) / 14f).coerceAtLeast(0f).let { it * it * 6.0f }
+                wave * spawnFlat + rim
+            }
+            ZoneId.EMBER_CANYON -> {
+                val arenaFlat = ((dist - 13f) / 10f).coerceIn(0f, 1f)
+                val rough = sin(x * 0.14f) * cos(z * 0.12f) * 1.8f + cos(x * 0.05f + z * 0.07f) * 1.1f
+                val rim = ((dist - 45f) / 14f).coerceAtLeast(0f).let { it * it * 7.2f }
+                rough * arenaFlat + rim
+            }
+            ZoneId.SNOW_VILLAGE -> {
+                0f
+            }
+            ZoneId.WINTER_VILLAGE -> {
+                winterGrid?.sample(x, z) ?: 0f
+            }
+            ZoneId.VOLCANO_ISLAND -> {
+                volcanoGrid?.sample(x, z) ?: 0f
+            }
+        }
+    }
+
+    fun getTerrainColor(zone: ZoneId, x: Float, z: Float, y: Float): FloatArray {
+        val dist = sqrt(x * x + z * z)
+        return when (zone) {
+            ZoneId.ROMINA -> {
+                // Detailed cobblestone plaza with golden border ring at center
+                if (dist < 10.6f) {
+                    val isBorder = dist in 9.6f..10.6f || dist in 4.0f..4.6f
+                    val ringPattern = ((kotlin.math.atan2(z.toDouble(), x.toDouble()) * 8.0).toInt() + (dist * 1.4f).toInt()) % 2 == 0
+                    if (isBorder) {
+                        floatArrayOf(0.88f, 0.78f, 0.56f)
+                    } else {
+                        val stone = if (ringPattern) 0.84f else 0.74f
+                        floatArrayOf(stone * 0.96f, stone * 0.92f, stone * 0.83f)
+                    }
+                } else if (kotlin.math.abs(x) < 2.9f && z in -32f..-9f) {
+                    // Golden dirt road to North Portal
+                    floatArrayOf(0.80f, 0.68f, 0.45f)
+                } else if (kotlin.math.abs(z + x * 0.46f) < 3.2f && x in 9f..31f) {
+                    // Dirt road to East Portal (Ember Canyon)
+                    floatArrayOf(0.78f, 0.66f, 0.44f)
+                } else if (kotlin.math.abs(z - x * 0.46f) < 3.2f && x in -31f..-9f) {
+                    // Frosty stone path to West Portal (Snow Village)
+                    floatArrayOf(0.74f, 0.82f, 0.92f)
+                } else {
+                    val patch = (sin(x * 0.22f) * cos(z * 0.25f) * 0.5f + 0.5f)
+                    if (y > 3.2f) {
+                        floatArrayOf(0.56f, 0.55f, 0.50f)
+                    } else {
+                        floatArrayOf(0.22f + patch * 0.16f, 0.70f + patch * 0.12f, 0.25f + patch * 0.08f)
+                    }
+                }
+            }
+            ZoneId.EMERALD_FOREST -> {
+                val path = (kotlin.math.abs(x) < 3.0f && z in -30f..26f)
+                if (path) {
+                    floatArrayOf(0.45f, 0.52f, 0.42f)
+                } else {
+                    val m = sin(x * 0.2f + z * 0.2f) * 0.5f + 0.5f
+                    if (y > 3.6f) {
+                        floatArrayOf(0.24f, 0.38f, 0.40f)
+                    } else {
+                        floatArrayOf(0.09f + m * 0.10f, 0.48f + m * 0.18f, 0.32f + m * 0.13f)
+                    }
+                }
+            }
+            ZoneId.EMBER_CANYON -> {
+                val lavaVein = kotlin.math.abs(sin(x * 0.14f) + cos(z * 0.15f)) < 0.18f && dist > 14f && dist < 44f
+                if (lavaVein) {
+                    floatArrayOf(1.0f, 0.40f, 0.10f)
+                } else if (dist < 14f) {
+                    floatArrayOf(0.45f, 0.28f, 0.24f)
+                } else {
+                    val c = sin(x * 0.18f) * cos(z * 0.16f) * 0.5f + 0.5f
+                    floatArrayOf(0.32f + c * 0.18f, 0.19f + c * 0.09f, 0.16f + c * 0.06f)
+                }
+            }
+            ZoneId.SNOW_VILLAGE, ZoneId.WINTER_VILLAGE -> {
+                val s = sin(x * 0.12f) * cos(z * 0.12f) * 0.04f
+                floatArrayOf(0.84f + s, 0.90f + s * 0.8f, 0.98f)
+            }
+            ZoneId.VOLCANO_ISLAND -> {
+                floatArrayOf(0.42f, 0.28f, 0.22f)
+            }
+        }
+    }
+
+    fun buildTerrainMesh(zone: ZoneId, halfSize: Float = 66f, grid: Int = 76): Mesh {
+        val builder = MeshBuilder()
+        val step = (halfSize * 2f) / grid
+        val eps = 0.5f
+        for (ix in 0 until grid) {
+            for (iz in 0 until grid) {
+                val x0 = -halfSize + ix * step
+                val z0 = -halfSize + iz * step
+                val x1 = x0 + step
+                val z1 = z0 + step
+
+                fun addVert(x: Float, z: Float) {
+                    val y = getHeight(zone, x, z)
+                    val hL = getHeight(zone, x - eps, z)
+                    val hR = getHeight(zone, x + eps, z)
+                    val hD = getHeight(zone, x, z - eps)
+                    val hU = getHeight(zone, x, z + eps)
+                    var nx = hL - hR
+                    var ny = 2f * eps
+                    var nz = hD - hU
+                    val len = sqrt(nx * nx + ny * ny + nz * nz)
+                    nx /= len; ny /= len; nz /= len
+                    val col = getTerrainColor(zone, x, z, y)
+                    builder.vertex(x, y, z, nx, ny, nz, col[0], col[1], col[2], 1f)
+                }
+
+                addVert(x0, z0); addVert(x0, z1); addVert(x1, z1)
+                addVert(x0, z0); addVert(x1, z1); addVert(x1, z0)
+            }
+        }
+        return builder.build()
+    }
+}

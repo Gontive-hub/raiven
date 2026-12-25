@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">رايفن أوفلاين</string>
+    <string name="game_subtitle">عالم الخيال ثلاثي الأبعاد بدون إنترنت</string>
+
+    <!-- Main Menu -->
+    <string name="btn_continue_adventure">متابعة المغامرة</string>
+    <string name="btn_new_hero">بطل جديد</string>
+    <string name="btn_start_game">ابدأ الرحلة</string>
+    <string name="btn_back">رجوع</string>
+    <string name="btn_cancel">إلغاء</string>
+    <string name="btn_close">إغلاق</string>
+    <string name="hero_name_label">اسم البطل</string>
+    <string name="hero_name_placeholder">أدخل اسم بطلك...</string>
+    <string name="select_class_title">اختر فئتك القتالية</string>
+    <string name="saved_heroes_title">الأبطال المحفوظون</string>
+    <string name="no_saved_heroes">لا يوجد أبطال محفوظون بعد</string>
+
+    <!-- Classes -->
+    <string name="class_fighter">مبارز</string>
+    <string name="class_fighter_desc">درع منيع وهجمات سيف سريعة مع إعصار النصل القاتل</string>
+    <string name="class_hunter">صياد</string>
+    <string name="class_hunter_desc">سهام بعيدة المدى وسرعة خاطفة مع وابل السهام المزدوج</string>
+    <string name="class_cleric">عطار</string>
+    <string name="class_cleric_desc">سحر سماوي بعيد المدى وقدرة شفاء نورانية للبقاء</string>
+
+    <!-- Zones -->
+    <string name="zone_romina">قرية رومينا</string>
+    <string name="zone_emerald_forest">غابة الزمرد</string>
+    <string name="zone_ember_canyon">وادي النار</string>
+
+    <!-- HUD & Panels -->
+    <string name="hud_bag">الحقيبة</string>
+    <string name="hud_quests">المهام</string>
+    <string name="hud_skills">المهارات</string>
+    <string name="hud_shop">المتجر</string>
+    <string name="hud_map">الخريطة</string>
+    <string name="hud_auto">تلقائي</string>
+    <string name="hud_auto_on">إيقاف</string>
+    <string name="hud_mount">حصان</string>
+    <string name="hud_dismount">نزول</string>
+    <string name="hud_menu">القائمة</string>
+    <string name="hud_interact">تفاعل</string>
+    <string name="hud_portal">انتقال</string>
+    <string name="hud_hp_short">HP</string>
+    <string name="hud_mp_short">MP</string>
+    <string name="hud_xp_short">XP</string>
+    <string name="hud_lvl_prefix">مستوى</string>
+    <string name="hud_gold">ذهب</string>
+    <string name="hud_atk">هجوم</string>
+    <string name="hud_def">دفاع</string>
+
+    <!-- Inventory -->
+    <string name="inv_title">الحقيبة والعتاد</string>
+    <string name="inv_equipped">العتاد المجهز</string>
+    <string name="inv_items">الأغراض</string>
+    <string name="inv_equip">تجهيز</string>
+    <string name="inv_unequip">خلع</string>
+    <string name="inv_sell">بيع</string>
+    <string name="inv_empty">اسحب أو اضغط على أي غرض للتجهيز أو الخلع</string>
+    <string name="inv_drag_hint">اسحب الغرض إلى الجسم للتجهيز أو اضغط مرتين</string>
+    <string name="inv_slot_helm">خوذة</string>
+    <string name="inv_slot_armor">درع</string>
+    <string name="inv_slot_weapon">سلاح</string>
+    <string name="inv_slot_ring">خاتم</string>
+    <string name="inv_bag_count">خانات الحقيبة</string>
+
+    <!-- Quests -->
+    <string name="quest_title">سجل المهام</string>
+    <string name="quest_claim">استلام الجائزة</string>
+    <string name="quest_completed">مكتملة</string>
+    <string name="quest_in_progress">جارية</string>
+    <string name="quest_start">قبول المهمة</string>
+
+    <!-- Skills -->
+    <string name="skills_title">تطوير المهارات</string>
+    <string name="skills_points_label">نقاط المهارة المتاحة</string>
+    <string name="skills_upgrade">تطوير</string>
+
+    <!-- Shop & Blacksmith -->
+    <string name="shop_title">سوق رومينا والحداد</string>
+    <string name="shop_tab_items">المتجر</string>
+    <string name="shop_tab_enhance">تطوير السلاح</string>
+    <string name="shop_buy">شراء</string>
+    <string name="shop_enhance_btn">تطوير السلاح</string>
+    <string name="shop_hp_potion">جرعة صحة</string>
+    <string name="shop_mp_potion">جرعة طاقة</string>
+
+    <!-- Map -->
+    <string name="map_title">خريطة عالم رايفن</string>
+    <string name="map_travel">الانتقال الآن</string>
+    <string name="map_current">موقعك الحالي</string>
+
+    <!-- Dialogs & Messages -->
+    <string name="msg_level_up">ارتقى مستواك!</string>
+    <string name="msg_respawn_title">لقد سقط البطل في المعركة</string>
+    <string name="msg_respawn_btn">العودة إلى قرية رومينا</string>
+    <string name="msg_saved">تم حفظ التقدم تلقائياً</string>
+    <string name="msg_sound_on">الصوت مفعل</string>
+    <string name="msg_sound_off">الصوت مكتوم</string>
+    <string name="msg_delete_hero">حذف</string>
+</resources>

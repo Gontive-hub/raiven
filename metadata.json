@@ -1,0 +1,6 @@
+{
+  "name": "رايفن أوفلاين",
+  "description": "لعبة تقمص أدوار ثلاثية الأبعاد برسوم أنمي فاخرة مستوحاة من عالم أرافيستا وتعمل بدون إنترنت بالكامل مع 3 فئات وعوالم ومهام وحقيبة عتاد تفاعلية وتطوير أسلحة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="game_bg_dark">#FF10192D</color>
+    <color name="game_gold">#FFFFC847</color>
+    <color name="game_cyan">#FF38D4F5</color>
+</resources>
