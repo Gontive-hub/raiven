@@ -85,37 +85,54 @@ enum class ZoneId(
         id = "EMERALD_FOREST",
         nameAr = "غابة الزمرد",
         subtitleAr = "موطن الأرواح والبلورات",
-        recommendedLevel = 4,
+        recommendedLevel = 6,
         worldRadius = 58f
     ),
     EMBER_CANYON(
         id = "EMBER_CANYON",
         nameAr = "وادي النار",
         subtitleAr = "معقل التنين القرمزي",
-        recommendedLevel = 8,
+        recommendedLevel = 12,
         worldRadius = 58f
     ),
     SNOW_VILLAGE(
         id = "SNOW_VILLAGE",
         nameAr = "القرية الثلجية",
         subtitleAr = "أرض العجائب المتجمدة",
-        recommendedLevel = 1,
+        recommendedLevel = 21,
         worldRadius = 38f
     ),
     WINTER_VILLAGE(
         id = "WINTER_VILLAGE",
         nameAr = "الضفة المتجمدة",
         subtitleAr = "الجزء الثاني للقرية الثلجية",
-        recommendedLevel = 1,
+        recommendedLevel = 25,
         worldRadius = 38f
     ),
     VOLCANO_ISLAND(
         id = "VOLCANO_ISLAND",
         nameAr = "جزيرة البركان",
         subtitleAr = "تفرع وادي النار",
-        recommendedLevel = 9,
+        recommendedLevel = 15,
         worldRadius = 34f
+    ),
+    EMERALD_CASTLE(
+        id = "EMERALD_CASTLE",
+        nameAr = "قلعة الزمرد",
+        subtitleAr = "تفرع غابة الزمرد",
+        recommendedLevel = 9,
+        worldRadius = 48f
+    ),
+    ROMINA_DUNGEON(
+        id = "ROMINA_DUNGEON",
+        nameAr = "سرداب رومينا",
+        subtitleAr = "7 طوابق متصلة بدرج صعود",
+        recommendedLevel = 4,
+        worldRadius = 155f
     );
+
+    val isRominaDungeon: Boolean
+        get() = this == ROMINA_DUNGEON
 
     companion object {
         fun fromId(id: String): ZoneId = entries.firstOrNull { it.id == id } ?: ROMINA
@@ -144,6 +161,8 @@ enum class ItemRarity(val id: String, val nameAr: String, val color: Color, val 
     }
 }
 
+enum class MonsterTier { WEAK, MEDIUM, STRONG, BOSS }
+
 enum class MonsterType(
     val id: String,
     val nameAr: String,
@@ -157,22 +176,9 @@ enum class MonsterType(
     val aggroRange: Float,
     val attackRange: Float,
     val scale: Float,
+    val tier: MonsterTier,
     val isBoss: Boolean = false
 ) {
-    SLIME(
-        id = "SLIME",
-        nameAr = "هلام أخضر",
-        maxHp = 75,
-        attack = 8,
-        defense = 2,
-        xpReward = 35,
-        goldMin = 12,
-        goldMax = 24,
-        moveSpeed = 3.0f,
-        aggroRange = 8.5f,
-        attackRange = 2.0f,
-        scale = 0.95f
-    ),
     SHROOM(
         id = "SHROOM",
         nameAr = "فطر غاضب",
@@ -185,7 +191,8 @@ enum class MonsterType(
         moveSpeed = 3.2f,
         aggroRange = 9.0f,
         attackRange = 2.2f,
-        scale = 1.05f
+        scale = 1.05f,
+        tier = MonsterTier.WEAK
     ),
     WOLF(
         id = "WOLF",
@@ -199,7 +206,8 @@ enum class MonsterType(
         moveSpeed = 5.4f,
         aggroRange = 11.5f,
         attackRange = 2.6f,
-        scale = 1.1f
+        scale = 1.1f,
+        tier = MonsterTier.WEAK
     ),
     IMP(
         id = "IMP",
@@ -213,7 +221,8 @@ enum class MonsterType(
         moveSpeed = 4.9f,
         aggroRange = 12.0f,
         attackRange = 6.5f,
-        scale = 1.05f
+        scale = 1.05f,
+        tier = MonsterTier.MEDIUM
     ),
     TREANT(
         id = "TREANT",
@@ -228,7 +237,23 @@ enum class MonsterType(
         aggroRange = 13.0f,
         attackRange = 3.5f,
         scale = 1.65f,
+        tier = MonsterTier.BOSS,
         isBoss = true
+    ),
+    ICE_MONSTER(
+        id = "ICE_MONSTER",
+        nameAr = "وحش الجليد",
+        maxHp = 340,
+        attack = 32,
+        defense = 12,
+        xpReward = 155,
+        goldMin = 65,
+        goldMax = 105,
+        moveSpeed = 4.2f,
+        aggroRange = 11.5f,
+        attackRange = 3.0f,
+        scale = 1.15f,
+        tier = MonsterTier.MEDIUM
     ),
     LIZARD(
         id = "LIZARD",
@@ -242,7 +267,8 @@ enum class MonsterType(
         moveSpeed = 5.0f,
         aggroRange = 13.0f,
         attackRange = 3.0f,
-        scale = 1.2f
+        scale = 1.2f,
+        tier = MonsterTier.STRONG
     ),
     EMBER_KNIGHT(
         id = "EMBER_KNIGHT",
@@ -256,7 +282,23 @@ enum class MonsterType(
         moveSpeed = 4.6f,
         aggroRange = 13.5f,
         attackRange = 3.4f,
-        scale = 1.32f
+        scale = 1.32f,
+        tier = MonsterTier.STRONG
+    ),
+    VULKAROS(
+        id = "VULKAROS",
+        nameAr = "غول الجمر المدرع",
+        maxHp = 560,
+        attack = 56,
+        defense = 21,
+        xpReward = 260,
+        goldMin = 115,
+        goldMax = 175,
+        moveSpeed = 4.3f,
+        aggroRange = 13.8f,
+        attackRange = 3.5f,
+        scale = 1.42f,
+        tier = MonsterTier.STRONG
     ),
     MAGMA_HOUND(
         id = "MAGMA_HOUND",
@@ -270,7 +312,8 @@ enum class MonsterType(
         moveSpeed = 5.4f,
         aggroRange = 14.5f,
         attackRange = 3.2f,
-        scale = 1.45f
+        scale = 1.45f,
+        tier = MonsterTier.STRONG
     ),
     DRAGON_BOSS(
         id = "DRAGON_BOSS",
@@ -285,6 +328,7 @@ enum class MonsterType(
         aggroRange = 16.0f,
         attackRange = 5.0f,
         scale = 2.0f,
+        tier = MonsterTier.BOSS,
         isBoss = true
     )
 }
@@ -375,7 +419,10 @@ data class WorldLabel(
     val isNpc: Boolean,
     val isSelected: Boolean,
     val isPortal: Boolean,
-    val hasQuestMarker: Boolean = false
+    val isStair: Boolean = false,
+    val hasQuestMarker: Boolean = false,
+    val level: Int? = null,
+    val levelDiffColorKind: Int = 0 // 0 = neutral, 1 = green (<=0), 2 = yellow (+1..+9), 3 = dark red (>=+10)
 )
 
 data class MinimapDot(
@@ -390,10 +437,13 @@ data class HudSnapshot(
     val heroYaw: Float = 0f,
     val cameraYaw: Float = 0f,
     val currentZone: ZoneId = ZoneId.ROMINA,
+    val currentDungeonFloor: Int = 1,
     val targetName: String? = null,
     val targetHpFraction: Float = 0f,
     val targetHpText: String = "",
     val targetIsBoss: Boolean = false,
+    val targetLevel: Int? = null,
+    val targetLevelDiffColorKind: Int = 0,
     val skillCooldowns: FloatArray = floatArrayOf(0f, 0f, 0f),
     val skillMaxCooldowns: FloatArray = floatArrayOf(4f, 6f, 10f),
     val nearbyNpcRole: NpcRole? = null,
@@ -428,17 +478,6 @@ object GameCatalog {
     }
 
     val quests: List<QuestDef> = listOf(
-        QuestDef(
-            id = "q_slime",
-            titleAr = "تطهير سهول رومينا",
-            descAr = "اهزم 4 من وحوش الهلام الأخضر حول قرية رومينا",
-            targetMonster = MonsterType.SLIME,
-            requiredCount = 4,
-            xpReward = 140,
-            goldReward = 110,
-            rewardItemId = "wpn_silver_blade",
-            zoneHint = ZoneId.ROMINA
-        ),
         QuestDef(
             id = "q_shroom",
             titleAr = "خطر الفطر الغاضب",
@@ -493,6 +532,17 @@ object GameCatalog {
             goldReward = 1200,
             rewardItemId = "wpn_dragon_legend",
             zoneHint = ZoneId.EMBER_CANYON
+        ),
+        QuestDef(
+            id = "q_ice",
+            titleAr = "عمالقة الجليد",
+            descAr = "اهزم 4 من وحوش الجليد في القرية الثلجية",
+            targetMonster = MonsterType.ICE_MONSTER,
+            requiredCount = 4,
+            xpReward = 440,
+            goldReward = 320,
+            rewardItemId = "arm_starlight_plate",
+            zoneHint = ZoneId.SNOW_VILLAGE
         )
     )
 
@@ -512,7 +562,9 @@ object GameCatalog {
         ItemTemplate("rng_emerald_heart", "خاتم قلب الزمرد", EquipSlot.RING, ItemRarity.EPIC, 22, 10, 95, 390),
         // Legendary
         ItemTemplate("wpn_dragon_legend", "أسطورة التنين القرمزي", EquipSlot.WEAPON, ItemRarity.LEGENDARY, 66, 10, 90, 980),
-        ItemTemplate("arm_phoenix_aegis", "درع العنقاء الخالد", EquipSlot.ARMOR, ItemRarity.LEGENDARY, 12, 46, 260, 920)
+        ItemTemplate("arm_phoenix_aegis", "درع العنقاء الخالد", EquipSlot.ARMOR, ItemRarity.LEGENDARY, 12, 46, 260, 920),
+        // Ultra-rare monster drop
+        ItemTemplate("wpn_tenebra", "نصل تينيبرا الجحيمي", EquipSlot.WEAPON, ItemRarity.LEGENDARY, 78, 14, 135, 1600)
     )
 
     fun itemById(id: String): ItemTemplate? = itemTemplates.firstOrNull { it.id == id }
@@ -537,6 +589,11 @@ object GameCatalog {
             HeroClass.FIGHTER -> "نصل التنين الأسطوري"
             HeroClass.HUNTER -> "قوس اللهب الأسطوري"
             HeroClass.CLERIC -> "صولجان التنين القرمزي"
+        }
+        "wpn_tenebra" -> when (heroClass) {
+            HeroClass.FIGHTER -> "سيف تينيبرا الأسطوري"
+            HeroClass.HUNTER -> "نصل تينيبرا الأسطوري"
+            HeroClass.CLERIC -> "صولجان تينيبرا الأسطوري"
         }
         else -> template.nameAr
     }
@@ -564,17 +621,28 @@ object GameCatalog {
         ZoneId.VOLCANO_ISLAND -> listOf(
             NpcDef("npc_island_scout", "مستكشف البركان", "دليل الجزيرة البركانية", NpcRole.QUEST_GUIDE, -20.0f, 4.0f, 110f, NpcAppearance.ADVENTURER)
         )
+        ZoneId.EMERALD_CASTLE -> listOf(
+            NpcDef("npc_castle_smith", "حداد القلعة", "إمدادات وتطوير العتاد", NpcRole.BLACKSMITH, -4.6f, 20.5f, 35f, NpcAppearance.SWORDSMAN)
+        )
+        ZoneId.ROMINA_DUNGEON -> listOf(
+            // Floor 1 scholar near entrance
+            NpcDef("npc_dungeon_scholar", "العالم سليم", "باحث الآثار والمهام", NpcRole.QUEST_GUIDE, -6.2f, -2.6f, 120f, NpcAppearance.SCHOOL_BOY),
+            // Floor 4 checkpoint merchant on the South-West corner of Floor 4 (y = 11.88m)
+            NpcDef("npc_dungeon_smith", "تاجر السرداب", "إمدادات وتطوير منتصف السرداب", NpcRole.BLACKSMITH, -6.8f, -57.5f, 130f, NpcAppearance.SWORDSMAN)
+        )
     }
 
     fun getZonePortals(zone: ZoneId): List<PortalDef> = when (zone) {
         ZoneId.ROMINA -> listOf(
             PortalDef("p_to_forest", ZoneId.EMERALD_FOREST, "بوابة غابة الزمرد", 0f, -30f, 0f, 20f),
             PortalDef("p_to_canyon", ZoneId.EMBER_CANYON, "بوابة وادي النار", 30f, -14f, 0f, 24f),
-            PortalDef("p_to_snow", ZoneId.SNOW_VILLAGE, "بوابة القرية الثلجية", -30f, -14f, 0f, 16f)
+            PortalDef("p_to_snow", ZoneId.SNOW_VILLAGE, "بوابة القرية الثلجية", -30f, -14f, 0f, 16f),
+            PortalDef("p_to_dungeon", ZoneId.ROMINA_DUNGEON, "بوابة سرداب رومينا", 0f, 25f, 0f, -2.5f)
         )
         ZoneId.EMERALD_FOREST -> listOf(
             PortalDef("p_f_to_romina", ZoneId.ROMINA, "العودة إلى رومينا", 0f, 26f, 0f, -24f),
-            PortalDef("p_f_to_canyon", ZoneId.EMBER_CANYON, "بوابة وادي النار", 0f, -30f, 0f, 24f)
+            PortalDef("p_f_to_canyon", ZoneId.EMBER_CANYON, "بوابة وادي النار", 0f, -30f, 0f, 24f),
+            PortalDef("p_f_to_castle", ZoneId.EMERALD_CASTLE, "بوابة قلعة الزمرد", 22f, -14f, 0f, 24f)
         )
         ZoneId.EMBER_CANYON -> listOf(
             PortalDef("p_c_to_romina", ZoneId.ROMINA, "العودة إلى رومينا", 0f, 30f, 23f, -14f),
@@ -591,9 +659,142 @@ object GameCatalog {
         ZoneId.VOLCANO_ISLAND -> listOf(
             PortalDef("p_vi_to_canyon", ZoneId.EMBER_CANYON, "العودة لوادي النار", -16f, 16f, 16f, 16f)
         )
+        ZoneId.EMERALD_CASTLE -> listOf(
+            PortalDef("p_ca_to_forest", ZoneId.EMERALD_FOREST, "العودة لغابة الزمرد", 0f, 30f, 18f, -14f)
+        )
+        ZoneId.ROMINA_DUNGEON -> listOf(
+            PortalDef("p_d_to_romina", ZoneId.ROMINA, "العودة إلى رومينا", 6.2f, -2.2f, 0f, 20.5f)
+        )
     }
 
     fun getXpForNextLevel(level: Int): Int = 100 + (level - 1) * 85 + (level - 1) * (level - 1) * 20
 
     fun getEnhanceCost(currentPlus: Int): Int = 75 + currentPlus * 65 + currentPlus * currentPlus * 25
+
+    data class MonsterScaledStats(
+        val maxHp: Int,
+        val attack: Int,
+        val defense: Int,
+        val xpReward: Int,
+        val goldMin: Int,
+        val goldMax: Int
+    )
+
+    fun getMonsterLevelRange(zone: ZoneId, type: MonsterType): IntRange = when (zone) {
+        ZoneId.ROMINA -> when (type) {
+            MonsterType.SHROOM -> 1..3
+            MonsterType.WOLF -> 2..5
+            else -> 1..4
+        }
+        ZoneId.EMERALD_FOREST -> when (type) {
+            MonsterType.SHROOM -> 5..7
+            MonsterType.WOLF -> 6..8
+            MonsterType.IMP -> 7..10
+            MonsterType.EMBER_KNIGHT -> 8..10
+            MonsterType.TREANT -> 8..8
+            else -> 6..10
+        }
+        ZoneId.EMBER_CANYON -> when (type) {
+            MonsterType.MAGMA_HOUND -> 12..15
+            MonsterType.LIZARD -> 12..15
+            MonsterType.VULKAROS -> 14..18
+            MonsterType.EMBER_KNIGHT -> 14..18
+            MonsterType.DRAGON_BOSS -> 18..18
+            else -> 12..17
+        }
+        ZoneId.VOLCANO_ISLAND -> when (type) {
+            MonsterType.MAGMA_HOUND -> 15..19
+            MonsterType.LIZARD -> 14..18
+            MonsterType.VULKAROS -> 16..20
+            MonsterType.EMBER_KNIGHT -> 16..20
+            else -> 15..19
+        }
+        ZoneId.SNOW_VILLAGE -> when (type) {
+            MonsterType.ICE_MONSTER -> 21..26
+            else -> 21..26
+        }
+        ZoneId.WINTER_VILLAGE -> when (type) {
+            MonsterType.ICE_MONSTER -> 25..30
+            else -> 25..30
+        }
+        ZoneId.EMERALD_CASTLE -> when (type) {
+            MonsterType.IMP -> 9..11
+            MonsterType.EMBER_KNIGHT -> 10..12
+            MonsterType.TREANT -> 12..12
+            else -> 9..12
+        }
+        ZoneId.ROMINA_DUNGEON -> when (type) {
+            MonsterType.SHROOM -> 3..5
+            MonsterType.WOLF -> 4..6
+            MonsterType.IMP -> 4..8
+            MonsterType.EMBER_KNIGHT -> 6..12
+            MonsterType.TREANT -> 12..18
+            else -> 4..10
+        }
+    }
+
+    fun computeMonsterStats(type: MonsterType, level: Int): MonsterScaledStats {
+        val lvl = level.coerceAtLeast(1)
+        val curveHp = 105f + (lvl - 1) * 44f
+        val curveAtk = 11f + (lvl - 1) * 3.8f
+        val curveDef = 3.5f + (lvl - 1) * 1.8f
+        val curveXp = 48f + (lvl - 1) * 26f
+        val curveGoldMin = 18f + (lvl - 1) * 9f
+        val curveGoldMax = 32f + (lvl - 1) * 14f
+
+        if (type.isBoss) {
+            return when (type) {
+                MonsterType.DRAGON_BOSS -> MonsterScaledStats(
+                    maxHp = maxOf((curveHp * 3.25f).toInt(), 2200),
+                    attack = maxOf((curveAtk * 1.90f).toInt(), 96),
+                    defense = maxOf((curveDef * 1.95f).toInt(), 36),
+                    xpReward = maxOf((curveXp * 3.5f).toInt(), 850),
+                    goldMin = maxOf((curveGoldMin * 3.2f).toInt(), 380),
+                    goldMax = maxOf((curveGoldMax * 3.2f).toInt(), 620)
+                )
+                else -> MonsterScaledStats(
+                    maxHp = maxOf((curveHp * 2.75f).toInt(), 980),
+                    attack = maxOf((curveAtk * 1.65f).toInt(), 56),
+                    defense = maxOf((curveDef * 1.75f).toInt(), 20),
+                    xpReward = maxOf((curveXp * 2.6f).toInt(), 320),
+                    goldMin = maxOf((curveGoldMin * 2.4f).toInt(), 140),
+                    goldMax = maxOf((curveGoldMax * 2.4f).toInt(), 230)
+                )
+            }
+        }
+
+        val hpMult: Float
+        val atkMult: Float
+        val defMult: Float
+        val rewardMult: Float
+        when (type) {
+            MonsterType.SHROOM -> { hpMult = 0.90f; atkMult = 0.90f; defMult = 0.85f; rewardMult = 0.95f }
+            MonsterType.WOLF -> { hpMult = 1.05f; atkMult = 1.00f; defMult = 0.95f; rewardMult = 1.05f }
+            MonsterType.IMP -> { hpMult = 1.05f; atkMult = 1.05f; defMult = 1.00f; rewardMult = 1.08f }
+            MonsterType.ICE_MONSTER -> { hpMult = 1.12f; atkMult = 1.10f; defMult = 1.08f; rewardMult = 1.15f }
+            MonsterType.LIZARD -> { hpMult = 1.15f; atkMult = 1.10f; defMult = 1.05f; rewardMult = 1.15f }
+            MonsterType.EMBER_KNIGHT -> { hpMult = 1.25f; atkMult = 1.18f; defMult = 1.15f; rewardMult = 1.25f }
+            MonsterType.VULKAROS -> { hpMult = 1.32f; atkMult = 1.24f; defMult = 1.22f; rewardMult = 1.30f }
+            MonsterType.MAGMA_HOUND -> { hpMult = 1.20f; atkMult = 1.15f; defMult = 1.10f; rewardMult = 1.20f }
+            else -> { hpMult = 1.0f; atkMult = 1.0f; defMult = 1.0f; rewardMult = 1.0f }
+        }
+        return MonsterScaledStats(
+            maxHp = (curveHp * hpMult).toInt().coerceAtLeast(60),
+            attack = (curveAtk * atkMult).toInt().coerceAtLeast(8),
+            defense = (curveDef * defMult).toInt().coerceAtLeast(2),
+            xpReward = (curveXp * rewardMult).toInt().coerceAtLeast(30),
+            goldMin = (curveGoldMin * rewardMult).toInt().coerceAtLeast(12),
+            goldMax = (curveGoldMax * rewardMult).toInt().coerceAtLeast(24)
+        )
+    }
+
+    /** 1 = green (monster <= hero), 2 = yellow (monster +1..+9), 3 = dark red (monster >= +10). */
+    fun getLevelDiffColorKind(monsterLevel: Int, heroLevel: Int): Int {
+        val diff = monsterLevel - heroLevel
+        return when {
+            diff >= 10 -> 3
+            diff > 0 -> 2
+            else -> 1
+        }
+    }
 }

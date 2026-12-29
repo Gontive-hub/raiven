@@ -396,8 +396,63 @@ object TerrainMath {
         }
     }
 
+    private class WallGrid(val n: Int, val min: Float, val max: Float, val blocked: ByteArray) {
+        private val step = (max - min) / n
+
+        fun resolve(pos: FloatArray, radius: Float) {
+            var x = pos[0]
+            var z = pos[1]
+            val r2 = radius * radius
+            for (iter in 0 until 2) {
+                val ixMin = ((x - radius - min) / step).toInt().coerceIn(0, n - 1)
+                val ixMax = ((x + radius - min) / step).toInt().coerceIn(0, n - 1)
+                val izMin = ((z - radius - min) / step).toInt().coerceIn(0, n - 1)
+                val izMax = ((z + radius - min) / step).toInt().coerceIn(0, n - 1)
+                for (iz in izMin..izMax) {
+                    val cellZ0 = min + iz * step
+                    val cellZ1 = cellZ0 + step
+                    val rowOff = iz * n
+                    for (ix in ixMin..ixMax) {
+                        if (blocked[rowOff + ix].toInt() == 0) continue
+                        val cellX0 = min + ix * step
+                        val cellX1 = cellX0 + step
+                        val clampedX = x.coerceIn(cellX0, cellX1)
+                        val clampedZ = z.coerceIn(cellZ0, cellZ1)
+                        val dx = x - clampedX
+                        val dz = z - clampedZ
+                        val d2 = dx * dx + dz * dz
+                        if (d2 > 1e-8f && d2 < r2) {
+                            val d = sqrt(d2)
+                            val push = radius - d
+                            x += (dx / d) * push
+                            z += (dz / d) * push
+                        } else if (d2 <= 1e-8f) {
+                            // Center inside blocked cell: push out along nearest face
+                            val dLeft = x - cellX0
+                            val dRight = cellX1 - x
+                            val dBack = z - cellZ0
+                            val dFront = cellZ1 - z
+                            val minD = minOf(dLeft, dRight, dBack, dFront)
+                            when (minD) {
+                                dLeft -> x = cellX0 - radius
+                                dRight -> x = cellX1 + radius
+                                dBack -> z = cellZ0 - radius
+                                else -> z = cellZ1 + radius
+                            }
+                        }
+                    }
+                }
+            }
+            pos[0] = x
+            pos[1] = z
+        }
+    }
+
     @Volatile private var winterGrid: HeightGrid? = null
     @Volatile private var volcanoGrid: HeightGrid? = null
+    @Volatile private var snowWalls: WallGrid? = null
+    @Volatile private var winterWalls: WallGrid? = null
+    @Volatile private var volcanoWalls: WallGrid? = null
 
     private fun loadHeightGrid(context: Context, assetPath: String): HeightGrid? {
         return try {
@@ -411,6 +466,24 @@ object TerrainMath {
             val arr = FloatArray(n * n)
             for (i in arr.indices) arr[i] = buf.float
             HeightGrid(n, mn, mx, arr)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun loadWallGrid(context: Context, assetPath: String): WallGrid? {
+        return try {
+            val bytes = context.assets.open(assetPath).use { it.readBytes() }
+            if (bytes.size < 10) return null
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val n = buf.short.toInt() and 0xFFFF
+            val mn = buf.float
+            val mx = buf.float
+            val expected = 10 + n * n
+            if (n < 2 || bytes.size < expected) return null
+            val arr = ByteArray(n * n)
+            buf.get(arr)
+            WallGrid(n, mn, mx, arr)
         } catch (_: Exception) {
             null
         }
@@ -430,6 +503,96 @@ object TerrainMath {
 
     fun releaseVolcanoHeightMap() {
         volcanoGrid = null
+    }
+
+    fun loadSnowWalls(context: Context, assetPath: String = "models/snow_village_walls.bin") {
+        if (snowWalls == null) snowWalls = loadWallGrid(context, assetPath)
+    }
+
+    fun releaseSnowWalls() {
+        snowWalls = null
+    }
+
+    fun loadWinterWalls(context: Context, assetPath: String = "models/winter_village_walls.bin") {
+        if (winterWalls == null) winterWalls = loadWallGrid(context, assetPath)
+    }
+
+    fun releaseWinterWalls() {
+        winterWalls = null
+    }
+
+    fun loadVolcanoWalls(context: Context, assetPath: String = "models/volcano_island_walls.bin") {
+        if (volcanoWalls == null) volcanoWalls = loadWallGrid(context, assetPath)
+    }
+
+    fun releaseVolcanoWalls() {
+        volcanoWalls = null
+    }
+
+    fun resolveWallGridCollision(zone: ZoneId, posXZ: FloatArray, radius: Float) {
+        when (zone) {
+            ZoneId.SNOW_VILLAGE -> snowWalls?.resolve(posXZ, radius)
+            ZoneId.WINTER_VILLAGE -> winterWalls?.resolve(posXZ, radius)
+            ZoneId.VOLCANO_ISLAND -> volcanoWalls?.resolve(posXZ, radius)
+            ZoneId.EMERALD_CASTLE -> resolveCastleCollision(posXZ, radius)
+            ZoneId.ROMINA_DUNGEON -> RominaDungeonLayout.resolveHeroCollision(posXZ, radius)
+            else -> Unit
+        }
+    }
+
+    private fun pushOutAabb(posXZ: FloatArray, radius: Float, minX: Float, maxX: Float, minZ: Float, maxZ: Float) {
+        val cx = posXZ[0].coerceIn(minX, maxX)
+        val cz = posXZ[1].coerceIn(minZ, maxZ)
+        val dx = posXZ[0] - cx
+        val dz = posXZ[1] - cz
+        val d2 = dx * dx + dz * dz
+        if (d2 >= radius * radius) return
+        if (d2 > 0.0001f) {
+            val d = sqrt(d2)
+            posXZ[0] = cx + dx / d * radius
+            posXZ[1] = cz + dz / d * radius
+        } else {
+            val toL = kotlin.math.abs(posXZ[0] - minX)
+            val toR = kotlin.math.abs(maxX - posXZ[0])
+            val toT = kotlin.math.abs(posXZ[1] - minZ)
+            val toB = kotlin.math.abs(maxZ - posXZ[1])
+            val m = minOf(toL, toR, toT, toB)
+            when (m) {
+                toL -> posXZ[0] = minX - radius
+                toR -> posXZ[0] = maxX + radius
+                toT -> posXZ[1] = minZ - radius
+                else -> posXZ[1] = maxZ + radius
+            }
+        }
+    }
+
+    private fun pushOutCircle(posXZ: FloatArray, radius: Float, cx: Float, cz: Float, obstacleR: Float) {
+        val dx = posXZ[0] - cx
+        val dz = posXZ[1] - cz
+        val minDist = radius + obstacleR
+        val d2 = dx * dx + dz * dz
+        if (d2 < minDist * minDist && d2 > 0.0001f) {
+            val d = sqrt(d2)
+            posXZ[0] = cx + dx / d * minDist
+            posXZ[1] = cz + dz / d * minDist
+        }
+    }
+
+    private fun resolveCastleCollision(posXZ: FloatArray, radius: Float) {
+        // Scaled 1.45x from Avramania Castle & Siege metre units (outer face +-14.50, inner face +-12.18)
+        // South curtain wall with wide open gate archway (gap x in [-1.72, +1.72])
+        pushOutAabb(posXZ, radius, -15.0f, -1.72f, 12.15f, 14.65f)
+        pushOutAabb(posXZ, radius, 1.72f, 15.0f, 12.15f, 14.65f)
+        // North, West, East curtain walls
+        pushOutAabb(posXZ, radius, -15.0f, 15.0f, -14.65f, -12.15f)
+        pushOutAabb(posXZ, radius, -14.65f, -12.15f, -15.0f, 15.0f)
+        pushOutAabb(posXZ, radius, 12.15f, 14.65f, -15.0f, 15.0f)
+        // 4 round corner towers + central North keep tower
+        pushOutCircle(posXZ, radius, -14.50f, -14.50f, 2.90f)
+        pushOutCircle(posXZ, radius, 14.50f, -14.50f, 2.90f)
+        pushOutCircle(posXZ, radius, -14.50f, 14.50f, 2.90f)
+        pushOutCircle(posXZ, radius, 14.50f, 14.50f, 2.90f)
+        pushOutCircle(posXZ, radius, 0f, -15.22f, 2.90f)
     }
 
     fun getHeight(zone: ZoneId, x: Float, z: Float): Float {
@@ -464,6 +627,20 @@ object TerrainMath {
             ZoneId.VOLCANO_ISLAND -> {
                 volcanoGrid?.sample(x, z) ?: 0f
             }
+            ZoneId.EMERALD_CASTLE -> {
+                // Dead-flat fortress plateau + approach road so modular castle walls & towers sit flush
+                val inCastleOrRoad = (kotlin.math.abs(x) < 19.5f && z in -19.5f..19.5f) ||
+                    (kotlin.math.abs(x) < 8.5f && z in 15f..33f)
+                if (inCastleOrRoad) 0f
+                else {
+                    val flatDist = maxOf(kotlin.math.abs(x) - 19.5f, kotlin.math.abs(z) - 19.5f).coerceAtLeast(0f)
+                    val blend = (flatDist / 9f).coerceIn(0f, 1f)
+                    val hills = sin(x * 0.09f) * 1.1f + cos(z * 0.09f) * 1.2f
+                    val rim = ((dist - 36f) / 13f).coerceAtLeast(0f).let { it * it * 5.8f }
+                    hills * blend + rim
+                }
+            }
+            ZoneId.ROMINA_DUNGEON -> RominaDungeonLayout.sampleHeight(x, z)
         }
     }
 
@@ -490,6 +667,9 @@ object TerrainMath {
                 } else if (kotlin.math.abs(z - x * 0.46f) < 3.2f && x in -31f..-9f) {
                     // Frosty stone path to West Portal (Snow Village)
                     floatArrayOf(0.74f, 0.82f, 0.92f)
+                } else if (kotlin.math.abs(x) < 2.9f && z in 9f..27f) {
+                    // Ancient slate-stone path to South Portal (Romina Dungeon)
+                    floatArrayOf(0.58f, 0.52f, 0.64f)
                 } else {
                     val patch = (sin(x * 0.22f) * cos(z * 0.25f) * 0.5f + 0.5f)
                     if (y > 3.2f) {
@@ -530,6 +710,32 @@ object TerrainMath {
             ZoneId.VOLCANO_ISLAND -> {
                 floatArrayOf(0.42f, 0.28f, 0.22f)
             }
+            ZoneId.EMERALD_CASTLE -> {
+                val inCourtyard = kotlin.math.abs(x) < 13.0f && kotlin.math.abs(z) < 13.0f
+                val onRoad = kotlin.math.abs(x) < 2.8f && z in 0f..32f
+                when {
+                    onRoad -> {
+                        val tile = ((x * 0.9f).toInt() + (z * 0.9f).toInt()) % 2 == 0
+                        val s = if (tile) 0.62f else 0.54f
+                        floatArrayOf(s, s * 0.97f, s * 0.89f)
+                    }
+                    inCourtyard -> {
+                        val tile = ((x * 0.7f).toInt() + (z * 0.7f).toInt()) % 2 == 0
+                        val centerRing = dist in 6.2f..7.0f
+                        if (centerRing) floatArrayOf(0.68f, 0.63f, 0.49f)
+                        else {
+                            val s = if (tile) 0.50f else 0.44f
+                            floatArrayOf(s * 0.94f, s * 0.98f, s * 0.88f)
+                        }
+                    }
+                    else -> {
+                        val m = sin(x * 0.18f + z * 0.16f) * 0.5f + 0.5f
+                        if (y > 3.2f) floatArrayOf(0.28f, 0.36f, 0.34f)
+                        else floatArrayOf(0.11f + m * 0.09f, 0.45f + m * 0.15f, 0.26f + m * 0.10f)
+                    }
+                }
+            }
+            ZoneId.ROMINA_DUNGEON -> floatArrayOf(0.14f, 0.13f, 0.17f)
         }
     }
 

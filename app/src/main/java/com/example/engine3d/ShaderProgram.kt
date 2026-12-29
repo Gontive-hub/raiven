@@ -84,6 +84,8 @@ class ShaderProgram(vertexSource: String, fragmentSource: String) {
             uniform float uAlpha;
             uniform float uDetailMode;
             uniform float uTime;
+            uniform vec3 uCutawayFocus;
+            uniform float uCutawayRadius;
             varying vec3 vWorldPos;
             varying vec3 vWorldNormal;
             varying vec4 vColor;
@@ -95,6 +97,28 @@ class ShaderProgram(vertexSource: String, fragmentSource: String) {
             }
 
             void main() {
+                if (uCutawayRadius > 0.0) {
+                    vec3 ray = uCutawayFocus - uCameraPos;
+                    float rayLen = length(ray);
+                    if (rayLen > 0.5) {
+                        vec3 rayDir = ray / rayLen;
+                        vec3 toFrag = vWorldPos - uCameraPos;
+                        float proj = dot(toFrag, rayDir);
+                        if (proj > 0.25 && proj < rayLen - 0.55 && vWorldPos.y > uCutawayFocus.y - 1.05) {
+                            float perpDist = length(vWorldPos - (uCameraPos + rayDir * proj));
+                            if (perpDist < uCutawayRadius) {
+                                float fade = clamp(perpDist / uCutawayRadius, 0.0, 1.0);
+                                float bx = mod(floor(gl_FragCoord.x), 2.0);
+                                float by = mod(floor(gl_FragCoord.y), 2.0);
+                                float bx2 = mod(floor(gl_FragCoord.x * 0.5), 2.0);
+                                float by2 = mod(floor(gl_FragCoord.y * 0.5), 2.0);
+                                float thresh = abs(bx - by) * 0.5 + by * 0.25 + abs(bx2 - by2) * 0.125 + by2 * 0.0625;
+                                float density = mix(0.18, 1.0, fade * fade);
+                                if (thresh > density) discard;
+                            }
+                        }
+                    }
+                }
                 vec3 n = normalize(vWorldNormal);
                 vec3 lDir = normalize(uSunDir);
                 vec3 viewDir = normalize(uCameraPos - vWorldPos);
@@ -246,6 +270,7 @@ class ShaderProgram(vertexSource: String, fragmentSource: String) {
             uniform vec3 uFogColor;
             uniform float uFogDensity;
             uniform vec3 uCameraPos;
+            uniform float uAlpha;
             varying vec3 vWorldPos;
             varying vec3 vWorldNormal;
             varying vec2 vUv;
@@ -261,7 +286,7 @@ class ShaderProgram(vertexSource: String, fragmentSource: String) {
                 float dist = length(uCameraPos - vWorldPos);
                 float fogFactor = clamp(1.0 - exp(-pow(dist * uFogDensity, 1.55)), 0.0, 1.0);
                 vec3 finalRgb = mix(lit, uFogColor, fogFactor);
-                gl_FragColor = vec4(finalRgb, 1.0);
+                gl_FragColor = vec4(finalRgb, uAlpha);
             }
         """
 
@@ -329,10 +354,35 @@ class ShaderProgram(vertexSource: String, fragmentSource: String) {
             uniform vec3 uCameraPos;
             uniform float uHitFlash;
             uniform vec3 uClassTint;
+            uniform vec3 uCutawayFocus;
+            uniform float uCutawayRadius;
+            uniform float uAlpha;
             varying vec3 vWorldPos;
             varying vec3 vWorldNormal;
             varying vec2 vUv;
             void main() {
+                if (uCutawayRadius > 0.0) {
+                    vec3 ray = uCutawayFocus - uCameraPos;
+                    float rayLen = length(ray);
+                    if (rayLen > 0.5) {
+                        vec3 rayDir = ray / rayLen;
+                        vec3 toFrag = vWorldPos - uCameraPos;
+                        float proj = dot(toFrag, rayDir);
+                        if (proj > 0.25 && proj < rayLen - 0.55 && vWorldPos.y > uCutawayFocus.y - 1.05) {
+                            float perpDist = length(vWorldPos - (uCameraPos + rayDir * proj));
+                            if (perpDist < uCutawayRadius) {
+                                float fade = clamp(perpDist / uCutawayRadius, 0.0, 1.0);
+                                float bx = mod(floor(gl_FragCoord.x), 2.0);
+                                float by = mod(floor(gl_FragCoord.y), 2.0);
+                                float bx2 = mod(floor(gl_FragCoord.x * 0.5), 2.0);
+                                float by2 = mod(floor(gl_FragCoord.y * 0.5), 2.0);
+                                float thresh = abs(bx - by) * 0.5 + by * 0.25 + abs(bx2 - by2) * 0.125 + by2 * 0.0625;
+                                float density = mix(0.18, 1.0, fade * fade);
+                                if (thresh > density) discard;
+                            }
+                        }
+                    }
+                }
                 vec3 baseRgb = uBaseColor;
                 if (uHasTexture > 0.5) {
                     vec4 texSample = texture2D(uTexture, vUv);
@@ -366,7 +416,41 @@ class ShaderProgram(vertexSource: String, fragmentSource: String) {
                 float dist = length(uCameraPos - vWorldPos);
                 float fogFactor = clamp(1.0 - exp(-pow(dist * uFogDensity, 1.55)), 0.0, 1.0);
                 vec3 finalRgb = mix(lit, uFogColor, fogFactor);
-                gl_FragColor = vec4(finalRgb, 1.0);
+                gl_FragColor = vec4(finalRgb, uAlpha);
+            }
+        """
+
+        // Translucent glowing tinted vortex shader for the ornate teleportation portal arch
+        const val PORTAL_SWIRL_VERTEX_SHADER = """
+            uniform mat4 uMvpMatrix;
+            attribute vec3 aPosition;
+            attribute vec2 aUv;
+            varying vec2 vUv;
+            void main() {
+                vUv = aUv;
+                gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
+            }
+        """
+
+        const val PORTAL_SWIRL_FRAGMENT_SHADER = """
+            precision mediump float;
+            uniform sampler2D uTexture;
+            uniform vec3 uColor;
+            uniform float uAlpha;
+            uniform float uPulse;
+            varying vec2 vUv;
+            void main() {
+                vec2 c = vUv - vec2(0.5);
+                float r = length(c) * 2.0;
+                if (r > 1.0) discard;
+                vec4 tex = texture2D(uTexture, vUv);
+                float core = pow(max(0.0, 1.0 - r), 1.8) * 0.62;
+                float rim = smoothstep(0.58, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)) * 0.72;
+                float lum = dot(tex.rgb, vec3(0.333));
+                float energy = clamp(lum * 1.15 + core + rim, 0.0, 1.45);
+                vec3 rgb = mix(uColor * (0.85 + 0.35 * uPulse), vec3(1.0), clamp(core * 0.75 + lum * 0.35 - 0.15, 0.0, 0.85)) * energy;
+                float alpha = clamp((tex.a * 0.92 + core * 0.55 + rim * 0.60) * uAlpha, 0.0, 0.96);
+                gl_FragColor = vec4(rgb, alpha);
             }
         """
     }

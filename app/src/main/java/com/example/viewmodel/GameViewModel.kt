@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.GameDatabase
@@ -18,6 +19,7 @@ import com.example.game.HeroClass
 import com.example.game.HudSnapshot
 import com.example.game.ItemRarity
 import com.example.game.ItemTemplate
+import com.example.game.MonsterTier
 import com.example.game.MonsterType
 import com.example.game.NpcRole
 import com.example.game.PortalDef
@@ -45,7 +47,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
 
     private val repository = GameRepository(GameDatabase.getInstance(application).gameDao())
     val audio = GameAudio()
-    val simulation = GameWorldSimulation(audio).also { it.callbacks = this }
+    private val dropPrefs = application.getSharedPreferences("loot_drop_tracker", Context.MODE_PRIVATE)
+    private val dropLock = Any()
+    private var trackedHeroId = -1L
+    private var weakCommonKills = 0
+    private var weakCommonTarget = 5
+    private var mediumRareKills = 0
+    private var mediumRareTarget = 30
+    private var strongRareKills = 0
+    private var strongLegendaryKills = 0
+    private var bossLegendaryKills = 0
+    private var bossLegendaryTarget = 7
+
+    val simulation = GameWorldSimulation(audio).also { sim ->
+        sim.callbacks = this
+        sim.lootDropResolver = { type -> rollTieredDropRarity(type) }
+    }
 
     val allHeroes: StateFlow<List<HeroSave>> = repository.allHeroes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -120,6 +137,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
     private fun enterGameWithHero(hero: HeroSave) {
         heroJobs?.cancel()
         _activeHero.value = hero
+        loadDropCountersForHero(hero.id)
         val zone = ZoneId.fromId(hero.currentZoneId)
         simulation.isPreviewMode = false
         simulation.isAutoHunt = false
@@ -132,7 +150,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         heroJobs = viewModelScope.launch {
             val invList = repository.getInventoryOnce(hero.id)
             _inventory.value = invList
-            val qList = repository.getQuestsOnce(hero.id)
+            var qList = repository.getQuestsOnce(hero.id)
+            val hasCatalogAccepted = qList.any { qp ->
+                qp.isAccepted && GameCatalog.quests.any { it.id == qp.questId }
+            }
+            if (!hasCatalogAccepted) {
+                val shroomQuest = qList.firstOrNull { it.questId == "q_shroom" && !it.isClaimed }
+                if (shroomQuest != null) {
+                    repository.upsertQuestProgress(shroomQuest.copy(isAccepted = true))
+                    qList = repository.getQuestsOnce(hero.id)
+                }
+            }
             _quests.value = qList
             recomputeAndSync(hero, invList, qList)
         }
@@ -145,7 +173,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
     ) {
         val heroClass = HeroClass.fromId(hero.heroClassId)
         val equipped = items.filter { it.isEquipped }
-        val weaponEnh = equipped.firstOrNull { it.slotId == EquipSlot.WEAPON.id }?.enhanceLevel ?: hero.weaponEnhancePlus
+        val equippedWeapon = equipped.firstOrNull { it.slotId == EquipSlot.WEAPON.id }
+        val weaponEnh = equippedWeapon?.enhanceLevel ?: hero.weaponEnhancePlus
+        val equippedWeaponId = equippedWeapon?.templateId ?: "wpn_starter"
         val bonusAtk = equipped.sumOf { it.atkBonus + if (it.slotId == EquipSlot.WEAPON.id) it.enhanceLevel * 5 else it.enhanceLevel * 2 }
         val bonusDef = equipped.sumOf { it.defBonus + it.enhanceLevel * 2 }
         val bonusHp = equipped.sumOf { it.hpBonus + it.enhanceLevel * 12 }
@@ -158,7 +188,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         )
         _stats.value = computed
 
-        val activeQuest = qList.firstOrNull { it.isAccepted && !it.isClaimed }
+        val activeQuest = qList.firstOrNull { qp ->
+            qp.isAccepted && !qp.isClaimed && GameCatalog.quests.any { it.id == qp.questId }
+        }
         val questMonster = activeQuest?.let { qp ->
             GameCatalog.quests.firstOrNull { it.id == qp.questId }?.targetMonster?.id
         }
@@ -182,7 +214,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             s1 = hero.skill1Level,
             s2 = hero.skill2Level,
             s3 = hero.skill3Level,
-            activeQuestMonster = questMonster
+            activeQuestMonster = questMonster,
+            equippedWeaponId = equippedWeaponId
         )
     }
 
@@ -429,10 +462,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             zone == ZoneId.SNOW_VILLAGE -> 0f to 16f
             zone == ZoneId.WINTER_VILLAGE -> -2.5f to 10f
             zone == ZoneId.VOLCANO_ISLAND -> -16f to 10f
+            zone == ZoneId.EMERALD_CASTLE -> 0f to 24f
+            zone == ZoneId.ROMINA_DUNGEON -> 0f to -2.5f
             else -> 0f to 24f
         }
         simulation.isAutoHunt = false
         simulation.loadZone(zone, sx, sz)
+        if (zone == ZoneId.ROMINA_DUNGEON) simulation.heroYaw = 180f
         val updated = hero.copy(currentZoneId = zone.id, posX = sx, posZ = sz)
         commitHeroUpdate(updated)
         _openPanel.value = GamePanel.NONE
@@ -571,22 +607,129 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         _activeHero.value = hero.copy(currentMp = newMp)
     }
 
-    override fun onGoldLooted(amount: Int, hasBonusItem: Boolean) {
+    private fun loadDropCountersForHero(heroId: Long) {
+        synchronized(dropLock) {
+            trackedHeroId = heroId
+            val p = "h${heroId}_"
+            weakCommonKills = dropPrefs.getInt("${p}weak_k", 0)
+            weakCommonTarget = dropPrefs.getInt("${p}weak_t", Random.nextInt(4, 7)).coerceIn(4, 6)
+            mediumRareKills = dropPrefs.getInt("${p}med_k", 0)
+            mediumRareTarget = dropPrefs.getInt("${p}med_t", Random.nextInt(20, 41)).coerceIn(20, 40)
+            strongRareKills = dropPrefs.getInt("${p}str_r", 0)
+            strongLegendaryKills = dropPrefs.getInt("${p}str_l", 0)
+            bossLegendaryKills = dropPrefs.getInt("${p}boss_k", 0)
+            bossLegendaryTarget = dropPrefs.getInt("${p}boss_t", Random.nextInt(5, 11)).coerceIn(5, 10)
+        }
+    }
+
+    private fun saveDropCountersLocked() {
+        if (trackedHeroId < 0L) return
+        val p = "h${trackedHeroId}_"
+        dropPrefs.edit()
+            .putInt("${p}weak_k", weakCommonKills)
+            .putInt("${p}weak_t", weakCommonTarget)
+            .putInt("${p}med_k", mediumRareKills)
+            .putInt("${p}med_t", mediumRareTarget)
+            .putInt("${p}str_r", strongRareKills)
+            .putInt("${p}str_l", strongLegendaryKills)
+            .putInt("${p}boss_k", bossLegendaryKills)
+            .putInt("${p}boss_t", bossLegendaryTarget)
+            .apply()
+    }
+
+    /**
+     * Exact kill-based drop rates per monster tier:
+     * - WEAK: COMMON only, ~1 every 5 kills (4..6). Never drops rare/epic/legendary.
+     * - MEDIUM: RARE once every 20..40 kills. Never drops epic/legendary.
+     * - STRONG: RARE once every 10 kills; LEGENDARY once every 100 kills.
+     * - BOSS: LEGENDARY once every 5..10 kills.
+     */
+    private fun rollTieredDropRarity(type: MonsterType): ItemRarity? {
+        synchronized(dropLock) {
+            val result: ItemRarity? = when (type.tier) {
+                MonsterTier.WEAK -> {
+                    weakCommonKills += 1
+                    if (weakCommonKills >= weakCommonTarget) {
+                        weakCommonKills = 0
+                        weakCommonTarget = Random.nextInt(4, 7)
+                        ItemRarity.COMMON
+                    } else null
+                }
+                MonsterTier.MEDIUM -> {
+                    mediumRareKills += 1
+                    if (mediumRareKills >= mediumRareTarget) {
+                        mediumRareKills = 0
+                        mediumRareTarget = Random.nextInt(20, 41)
+                        ItemRarity.RARE
+                    } else null
+                }
+                MonsterTier.STRONG -> {
+                    strongRareKills += 1
+                    strongLegendaryKills += 1
+                    when {
+                        strongLegendaryKills >= 100 -> {
+                            strongLegendaryKills = 0
+                            strongRareKills = 0
+                            ItemRarity.LEGENDARY
+                        }
+                        strongRareKills >= 10 -> {
+                            strongRareKills = 0
+                            ItemRarity.RARE
+                        }
+                        else -> null
+                    }
+                }
+                MonsterTier.BOSS -> {
+                    bossLegendaryKills += 1
+                    if (bossLegendaryKills >= bossLegendaryTarget) {
+                        bossLegendaryKills = 0
+                        bossLegendaryTarget = Random.nextInt(5, 11)
+                        ItemRarity.LEGENDARY
+                    } else null
+                }
+            }
+            saveDropCountersLocked()
+            return result
+        }
+    }
+
+    override fun onGoldLooted(amount: Int, droppedRarity: ItemRarity?) {
         viewModelScope.launch {
             val hero = _activeHero.value ?: return@launch
-            var updated = hero.copy(gold = hero.gold + amount)
-            if (hasBonusItem) {
-                val pool = when (simulation.currentZone) {
-                    ZoneId.ROMINA, ZoneId.SNOW_VILLAGE, ZoneId.WINTER_VILLAGE -> GameCatalog.itemTemplates.filter { it.rarity == ItemRarity.RARE }
-                    ZoneId.EMERALD_FOREST -> GameCatalog.itemTemplates.filter { it.rarity == ItemRarity.RARE || it.rarity == ItemRarity.EPIC }
-                    ZoneId.EMBER_CANYON, ZoneId.VOLCANO_ISLAND -> GameCatalog.itemTemplates.filter { it.rarity == ItemRarity.EPIC || it.rarity == ItemRarity.LEGENDARY }
+            val updated = hero.copy(gold = hero.gold + amount)
+            if (droppedRarity != null) {
+                val pick: ItemTemplate? = if (droppedRarity == ItemRarity.LEGENDARY) {
+                    val regularLegendaries = GameCatalog.itemTemplates.filter {
+                        it.rarity == ItemRarity.LEGENDARY && it.id != "wpn_tenebra"
+                    }
+                    if (Random.nextFloat() < 0.20f) {
+                        GameCatalog.itemById("wpn_tenebra") ?: regularLegendaries.randomOrNull()
+                    } else {
+                        regularLegendaries.randomOrNull()
+                    }
+                } else {
+                    GameCatalog.itemTemplates.filter { it.rarity == droppedRarity }.randomOrNull()
                 }
-                val pick = pool[Random.nextInt(pool.size)]
-                val added = repository.addItemFromTemplate(hero.id, HeroClass.fromId(hero.heroClassId), pick)
-                val inv = repository.getInventoryOnce(hero.id)
-                _inventory.value = inv
-                showToast("غنيمة نادرة: ${added.nameAr}!")
-                commitHeroUpdate(updated, inv)
+                if (pick != null) {
+                    val added = repository.addItemFromTemplate(hero.id, HeroClass.fromId(hero.heroClassId), pick)
+                    val inv = repository.getInventoryOnce(hero.id)
+                    _inventory.value = inv
+                    when {
+                        pick.id == "wpn_tenebra" -> {
+                            audio.playLevelUp()
+                            showToast("سقوط نادر جداً! حصلت على ${added.nameAr}!")
+                        }
+                        droppedRarity == ItemRarity.LEGENDARY -> {
+                            audio.playLevelUp()
+                            showToast("سقوط أسطوري! حصلت على ${added.nameAr}!")
+                        }
+                        droppedRarity == ItemRarity.RARE -> showToast("غنيمة نادرة: ${added.nameAr}!")
+                        else -> showToast("غنيمة عادية: ${added.nameAr}")
+                    }
+                    commitHeroUpdate(updated, inv)
+                } else {
+                    commitHeroUpdate(updated)
+                }
             } else {
                 commitHeroUpdate(updated)
             }

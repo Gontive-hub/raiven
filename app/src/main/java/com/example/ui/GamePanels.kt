@@ -97,9 +97,35 @@ fun GamePanelOverlay(
     onBuyShopItem: (ItemTemplate) -> Unit,
     onEnhanceWeapon: () -> Unit,
     onTravelToZone: (ZoneId) -> Unit,
+    currentDungeonFloor: Int = 1,
     modifier: Modifier = Modifier
 ) {
     BackHandler(enabled = panel != GamePanel.NONE, onBack = onClose)
+
+    if (panel == GamePanel.INVENTORY || panel == GamePanel.SKILLS || panel == GamePanel.QUESTS) {
+        val initialTab = when (panel) {
+            GamePanel.SKILLS -> InventoryFrameTab.SKILLS
+            GamePanel.QUESTS -> InventoryFrameTab.QUESTS
+            else -> InventoryFrameTab.BAG
+        }
+        OrnateInventoryOverlay(
+            initialTab = initialTab,
+            hero = hero,
+            stats = stats,
+            inventory = inventory,
+            quests = quests,
+            onClose = onClose,
+            onEquipItem = onEquipItem,
+            onSellItem = onSellItem,
+            onAcceptQuest = onAcceptQuest,
+            onClaimQuest = onClaimQuest,
+            onUpgradeSkill = onUpgradeSkill,
+            onEnhanceWeapon = onEnhanceWeapon,
+            onTravelToZone = onTravelToZone,
+            modifier = modifier
+        )
+        return
+    }
 
     Box(
         modifier = modifier
@@ -122,12 +148,9 @@ fun GamePanelOverlay(
             Column(modifier = Modifier.fillMaxSize()) {
                 // Header
                 val titleText = when (panel) {
-                    GamePanel.INVENTORY -> stringResource(R.string.inv_title)
-                    GamePanel.QUESTS -> stringResource(R.string.quest_title)
-                    GamePanel.SKILLS -> stringResource(R.string.skills_title)
                     GamePanel.SHOP -> stringResource(R.string.shop_title)
                     GamePanel.MAP -> stringResource(R.string.map_title)
-                    GamePanel.NONE -> ""
+                    else -> ""
                 }
                 Row(
                     modifier = Modifier
@@ -167,12 +190,9 @@ fun GamePanelOverlay(
                 // Body
                 Box(modifier = Modifier.weight(1f).padding(14.dp)) {
                     when (panel) {
-                        GamePanel.INVENTORY -> PaperDollInventoryBody(hero, stats, inventory, onEquipItem, onSellItem)
-                        GamePanel.QUESTS -> QuestsPanelBody(quests, onAcceptQuest, onClaimQuest, onTravelToZone)
-                        GamePanel.SKILLS -> SkillsPanelBody(hero, onUpgradeSkill)
                         GamePanel.SHOP -> ShopPanelBody(hero, inventory, onBuyPotion, onBuyShopItem, onEnhanceWeapon)
-                        GamePanel.MAP -> MapPanelBody(ZoneId.fromId(hero.currentZoneId), hero.level, onTravelToZone)
-                        GamePanel.NONE -> Unit
+                        GamePanel.MAP -> MapPanelBody(ZoneId.fromId(hero.currentZoneId), currentDungeonFloor, hero.level, onTravelToZone)
+                        else -> Unit
                     }
                 }
             }
@@ -382,7 +402,9 @@ private fun ShopPanelBody(
                         )
                     }
                 }
-                val shopTemplates = GameCatalog.itemTemplates.filter { it.id != "wpn_starter" && it.id != "arm_starter" }
+                val shopTemplates = GameCatalog.itemTemplates.filter {
+                    it.id != "wpn_starter" && it.id != "arm_starter" && it.id != "wpn_tenebra"
+                }
                 items(shopTemplates, key = { it.id }) { tpl ->
                     Surface(
                         color = HudNight,
@@ -516,18 +538,31 @@ private fun PotionShopCard(
 @Composable
 private fun MapPanelBody(
     currentZone: ZoneId,
+    currentDungeonFloor: Int,
     heroLevel: Int,
     onTravelToZone: (ZoneId) -> Unit
 ) {
+    val mapZones = remember { ZoneId.entries }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(ZoneId.entries) { zone ->
+        items(mapZones) { zone ->
+            val isDungeonCard = zone == ZoneId.ROMINA_DUNGEON
             val isHere = zone == currentZone
-            val zoneColor = when (zone) {
-                ZoneId.ROMINA -> EmeraldLife
-                ZoneId.EMERALD_FOREST -> ArcaneCyan
-                ZoneId.EMBER_CANYON, ZoneId.VOLCANO_ISLAND -> CrimsonHp
-                ZoneId.SNOW_VILLAGE, ZoneId.WINTER_VILLAGE -> ArcaneCyan
+            val zoneColor = when {
+                zone == ZoneId.ROMINA -> EmeraldLife
+                zone == ZoneId.EMERALD_FOREST -> ArcaneCyan
+                zone == ZoneId.EMERALD_CASTLE -> EmeraldLife
+                zone == ZoneId.EMBER_CANYON || zone == ZoneId.VOLCANO_ISLAND -> CrimsonHp
+                zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.WINTER_VILLAGE -> ArcaneCyan
+                zone.isRominaDungeon -> SunGold
+                else -> ArcaneCyan
             }
+            val title = if (isDungeonCard) "سرداب رومينا (7 طوابق)" else zone.nameAr
+            val subtitle = if (isDungeonCard) {
+                if (currentZone == ZoneId.ROMINA_DUNGEON) {
+                    val spec = com.example.engine3d.RominaDungeonLayout.floorSpec(currentDungeonFloor)
+                    "موقعك الحالي: الطابق $currentDungeonFloor / 7 — ${spec.subtitleAr}"
+                } else "7 طوابق متصلة بدرج صعود متواصل وقاعة الزعيم في الطابق السابع"
+            } else zone.subtitleAr
             Surface(
                 color = if (isHere) HudSurfaceElevated else HudNight,
                 shape = RoundedCornerShape(18.dp),
@@ -541,8 +576,8 @@ private fun MapPanelBody(
                 ) {
                     Icon(Icons.Default.Explore, contentDescription = null, tint = zoneColor, modifier = Modifier.size(34.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(zone.nameAr, style = MaterialTheme.typography.titleLarge, color = zoneColor)
-                        Text(zone.subtitleAr, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Text(title, style = MaterialTheme.typography.titleLarge, color = zoneColor)
+                        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         Text(
                             "المستوى المقترح: ${zone.recommendedLevel}+",
                             style = MaterialTheme.typography.labelSmall,

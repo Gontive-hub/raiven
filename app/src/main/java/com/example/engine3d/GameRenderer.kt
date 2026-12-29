@@ -8,6 +8,7 @@ import com.example.game.FloatingText
 import com.example.game.GameCatalog
 import com.example.game.HeroClass
 import com.example.game.HudSnapshot
+import com.example.game.ItemRarity
 import com.example.game.MonsterType
 import com.example.game.NpcAppearance
 import com.example.game.NpcRole
@@ -32,6 +33,7 @@ class GameRenderer(
     private lateinit var meshes: GameMeshes
     private var heroGlbModel: GlbModel? = null
     private var medievalSwordModel: GlbModel? = null
+    private var tenebraSwordModel: GlbModel? = null
     private var medievalShieldModel: GlbModel? = null
     private var wolfGlbModel: GlbModel? = null
     private var horseGlbModel: GlbModel? = null
@@ -41,11 +43,101 @@ class GameRenderer(
     private var npcSwordsmanGlbModel: GlbModel? = null
     private var npcSchoolBoyGlbModel: GlbModel? = null
     private var goblinGlbModel: GlbModel? = null
+    private var vulkarosGlbModel: GlbModel? = null
     private var caveTrollGlbModel: GlbModel? = null
+    private var iceMonsterGlbModel: GlbModel? = null
     private var snowVillageMesh: SnowVillageMesh? = null
     private var winterVillageMesh: SnowVillageMesh? = null
     private var volcanoIslandGlbModel: GlbModel? = null
     private var shroomGlbModel: GlbModel? = null
+    private var portalGlbModel: GlbModel? = null
+    private var portalSwirlTex = 0
+    private lateinit var portalSwirlShader: ShaderProgram
+    private var psUMvp = 0
+    private var psUTexture = 0
+    private var psUColor = 0
+    private var psUAlpha = 0
+    private var psUPulse = 0
+    private var psAPos = 0
+    private var psAUv = 0
+    private val portalQuadBuf = java.nio.ByteBuffer.allocateDirect(6 * 5 * 4)
+        .order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer().apply {
+            put(floatArrayOf(
+                -1f, -1f, 0f, 0f, 1f,
+                 1f, -1f, 0f, 1f, 1f,
+                 1f,  1f, 0f, 1f, 0f,
+                -1f, -1f, 0f, 0f, 1f,
+                 1f,  1f, 0f, 1f, 0f,
+                -1f,  1f, 0f, 0f, 0f
+            ))
+            position(0)
+        }
+    private val oakNatureMeshes = arrayOfNulls<SnowVillageMesh>(3)
+    private val birchNatureMeshes = arrayOfNulls<SnowVillageMesh>(2)
+    private val spruceNatureMeshes = arrayOfNulls<SnowVillageMesh>(3)
+    private val sakuraNatureMeshes = arrayOfNulls<SnowVillageMesh>(2)
+    private val shrubNatureMeshes = arrayOfNulls<SnowVillageMesh>(3)
+    private val meadowRockMeshes = arrayOfNulls<SnowVillageMesh>(3)
+    private val volcanicRockMeshes = arrayOfNulls<SnowVillageMesh>(3)
+    private val flowerNatureMeshes = arrayOfNulls<SnowVillageMesh>(3)
+    private val grassNatureMeshes = arrayOfNulls<SnowVillageMesh>(2)
+    private val reedNatureMesh = arrayOfNulls<SnowVillageMesh>(1)
+    private val fernNatureMesh = arrayOfNulls<SnowVillageMesh>(1)
+    private val hostaNatureMesh = arrayOfNulls<SnowVillageMesh>(1)
+    private val succulentNatureMesh = arrayOfNulls<SnowVillageMesh>(1)
+    private val mushroomNatureMeshes = arrayOfNulls<SnowVillageMesh>(2)
+    private val lavenderMushroomMesh = arrayOfNulls<SnowVillageMesh>(1)
+    private val villagePropModels = HashMap<PropKind, GlbModel>()
+    private val villagePropAssets: List<Pair<PropKind, String>> = listOf(
+        PropKind.PROP_CRATE to "models/props/prop_crate.glb",
+        PropKind.PROP_BARREL to "models/props/prop_barrel.glb",
+        PropKind.PROP_BARREL_DARK to "models/props/prop_barrel_dark.glb",
+        PropKind.PROP_CAMPFIRE to "models/props/prop_campfire.glb",
+        PropKind.PROP_COOKING_SPIT to "models/props/prop_cooking_spit.glb",
+        PropKind.PROP_BUCKET to "models/props/prop_bucket.glb",
+        PropKind.PROP_TUB to "models/props/prop_tub.glb",
+        PropKind.PROP_TROUGH to "models/props/prop_trough.glb",
+        PropKind.PROP_STOOL to "models/props/prop_stool.glb",
+        PropKind.PROP_SACK_OPEN to "models/props/prop_sack_open.glb",
+        PropKind.PROP_SACK_TIED to "models/props/prop_sack_tied.glb",
+        PropKind.PROP_FIREWOOD to "models/props/prop_firewood.glb",
+        PropKind.PROP_FENCE_SNOW to "models/props/prop_fence_snow.glb",
+        PropKind.PROP_PICKET_SNOW to "models/props/prop_picket_snow.glb"
+    )
+    private val castleModels = HashMap<String, GlbModel>()
+    private val castleAssets: List<Pair<String, String>> = listOf(
+        "curtain" to "models/castle/mdvl_castle_curtain_01.glb",
+        "slit" to "models/castle/mdvl_castle_curtain_slit_01.glb",
+        "corner" to "models/castle/mdvl_castle_curtain_corner_01.glb",
+        "gate" to "models/castle/mdvl_castle_curtain_gate_01.glb",
+        "stair" to "models/castle/mdvl_castle_curtain_stair_01.glb",
+        "portcullis" to "models/castle/mdvl_castle_portcullis_01.glb",
+        "tower_base" to "models/castle/mdvl_castle_tower_round_base_01.glb",
+        "tower_door" to "models/castle/mdvl_castle_tower_round_door_01.glb",
+        "tower_mid" to "models/castle/mdvl_castle_tower_round_mid_01.glb",
+        "tower_top" to "models/castle/mdvl_castle_tower_round_top_01.glb",
+        "tower_roof" to "models/castle/mdvl_castle_tower_round_roof_01.glb",
+        "brazier" to "models/castle/mdvl_castle_brazier_01.glb",
+        "banner" to "models/castle/mdvl_castle_banner_01.glb"
+    )
+    private val dungeonModels = HashMap<String, GlbModel>()
+    private val dungeonAssets: List<Pair<String, String>> = listOf(
+        "floor" to "models/dungeon/mdvl_dungeon_floor_01.glb",
+        "wall" to "models/dungeon/mdvl_dungeon_wall_01.glb",
+        "wall_torch" to "models/dungeon/mdvl_dungeon_wall_torch_01.glb",
+        "arch" to "models/dungeon/mdvl_dungeon_arch_01.glb",
+        "bars" to "models/dungeon/mdvl_dungeon_bars_01.glb",
+        "door_cell" to "models/dungeon/mdvl_dungeon_door_cell_01.glb",
+        "corner" to "models/dungeon/mdvl_dungeon_corner_01.glb",
+        "pillar" to "models/dungeon/mdvl_dungeon_pillar_01.glb",
+        "stair" to "models/dungeon/mdvl_dungeon_stair_01.glb",
+        "vault_end" to "models/dungeon/mdvl_dungeon_vault_end_01.glb",
+        "chest" to "models/dungeon/mdvl_dungeon_chest_01.glb",
+        "rubble" to "models/dungeon/mdvl_dungeon_rubble_01.glb",
+        "skull" to "models/dungeon/mdvl_dungeon_skull_01.glb",
+        "flame" to "models/dungeon/mdvl_dungeon_flame_01.glb",
+        "web" to "models/dungeon/mdvl_dungeon_web_01.glb"
+    )
     private var heroAnimator: HeroAnimator? = null
     private var monsterAnimator: MonsterAnimator? = null
     private var dragonAnimator: DragonAnimator? = null
@@ -124,6 +216,8 @@ class GameRenderer(
     private var uAlpha = 0
     private var uDetailMode = 0
     private var uTime = 0
+    private var uCutawayFocus = 0
+    private var uCutawayRadius = 0
     private var aPos = 0
     private var aNormal = 0
     private var aColor = 0
@@ -158,6 +252,7 @@ class GameRenderer(
     private var texUFogColor = 0
     private var texUFogDensity = 0
     private var texUCameraPos = 0
+    private var texUAlpha = 0
     private var texAPos = 0
     private var texANormal = 0
     private var texAUv = 0
@@ -177,6 +272,9 @@ class GameRenderer(
     private var glbUCameraPos = 0
     private var glbUHitFlash = 0
     private var glbUClassTint = 0
+    private var glbUCutawayFocus = 0
+    private var glbUCutawayRadius = 0
+    private var glbUAlpha = 0
     private var glbAPos = 0
     private var glbANormal = 0
     private var glbAUv = 0
@@ -244,6 +342,57 @@ class GameRenderer(
         fogDensity = 0.0085f,
         moteColor = floatArrayOf(0.95f, 0.98f, 1.0f)
     )
+    private val dungeonAtms: Array<ZoneAtmosphere> = arrayOf(
+        // Floor 1: dusty violet-slate
+        ZoneAtmosphere(
+            top = floatArrayOf(0.06f, 0.05f, 0.11f), horizon = floatArrayOf(0.16f, 0.13f, 0.22f),
+            bottom = floatArrayOf(0.08f, 0.07f, 0.11f), sunDir = floatArrayOf(0.25f, 0.85f, 0.40f),
+            sunCol = floatArrayOf(1.0f, 0.84f, 0.62f), skyAmb = floatArrayOf(0.38f, 0.39f, 0.54f),
+            groundAmb = floatArrayOf(0.24f, 0.19f, 0.17f), fogDensity = 0.0155f, moteColor = floatArrayOf(1.0f, 0.68f, 0.26f)
+        ),
+        // Floor 2: cool sapphire mist
+        ZoneAtmosphere(
+            top = floatArrayOf(0.04f, 0.07f, 0.14f), horizon = floatArrayOf(0.11f, 0.16f, 0.26f),
+            bottom = floatArrayOf(0.06f, 0.09f, 0.14f), sunDir = floatArrayOf(0.22f, 0.86f, 0.42f),
+            sunCol = floatArrayOf(0.92f, 0.88f, 0.72f), skyAmb = floatArrayOf(0.34f, 0.42f, 0.58f),
+            groundAmb = floatArrayOf(0.18f, 0.20f, 0.24f), fogDensity = 0.0160f, moteColor = floatArrayOf(0.46f, 0.78f, 1.0f)
+        ),
+        // Floor 3: emerald-moss gloom
+        ZoneAtmosphere(
+            top = floatArrayOf(0.04f, 0.09f, 0.08f), horizon = floatArrayOf(0.11f, 0.20f, 0.18f),
+            bottom = floatArrayOf(0.06f, 0.10f, 0.09f), sunDir = floatArrayOf(0.26f, 0.84f, 0.38f),
+            sunCol = floatArrayOf(0.96f, 0.88f, 0.64f), skyAmb = floatArrayOf(0.32f, 0.48f, 0.44f),
+            groundAmb = floatArrayOf(0.18f, 0.24f, 0.20f), fogDensity = 0.0165f, moteColor = floatArrayOf(0.38f, 0.96f, 0.64f)
+        ),
+        // Floor 4: warm amber-bronze checkpoint
+        ZoneAtmosphere(
+            top = floatArrayOf(0.09f, 0.06f, 0.05f), horizon = floatArrayOf(0.22f, 0.15f, 0.11f),
+            bottom = floatArrayOf(0.11f, 0.08f, 0.06f), sunDir = floatArrayOf(0.28f, 0.82f, 0.42f),
+            sunCol = floatArrayOf(1.0f, 0.82f, 0.54f), skyAmb = floatArrayOf(0.48f, 0.40f, 0.36f),
+            groundAmb = floatArrayOf(0.28f, 0.20f, 0.15f), fogDensity = 0.0145f, moteColor = floatArrayOf(1.0f, 0.78f, 0.30f)
+        ),
+        // Floor 5: crimson-amber treasure vault
+        ZoneAtmosphere(
+            top = floatArrayOf(0.11f, 0.05f, 0.07f), horizon = floatArrayOf(0.25f, 0.13f, 0.14f),
+            bottom = floatArrayOf(0.12f, 0.06f, 0.06f), sunDir = floatArrayOf(0.24f, 0.84f, 0.44f),
+            sunCol = floatArrayOf(1.0f, 0.80f, 0.48f), skyAmb = floatArrayOf(0.48f, 0.34f, 0.36f),
+            groundAmb = floatArrayOf(0.30f, 0.18f, 0.15f), fogDensity = 0.0155f, moteColor = floatArrayOf(1.0f, 0.58f, 0.22f)
+        ),
+        // Floor 6: deep obsidian-violet gauntlet
+        ZoneAtmosphere(
+            top = floatArrayOf(0.05f, 0.03f, 0.09f), horizon = floatArrayOf(0.15f, 0.09f, 0.20f),
+            bottom = floatArrayOf(0.07f, 0.05f, 0.09f), sunDir = floatArrayOf(0.20f, 0.86f, 0.38f),
+            sunCol = floatArrayOf(1.0f, 0.72f, 0.56f), skyAmb = floatArrayOf(0.36f, 0.30f, 0.46f),
+            groundAmb = floatArrayOf(0.22f, 0.14f, 0.18f), fogDensity = 0.0170f, moteColor = floatArrayOf(0.86f, 0.42f, 1.0f)
+        ),
+        // Floor 7: Grand Boss Sanctum (obsidian-crimson)
+        ZoneAtmosphere(
+            top = floatArrayOf(0.09f, 0.02f, 0.05f), horizon = floatArrayOf(0.24f, 0.07f, 0.12f),
+            bottom = floatArrayOf(0.10f, 0.04f, 0.06f), sunDir = floatArrayOf(0.18f, 0.88f, 0.36f),
+            sunCol = floatArrayOf(1.0f, 0.66f, 0.46f), skyAmb = floatArrayOf(0.46f, 0.26f, 0.30f),
+            groundAmb = floatArrayOf(0.28f, 0.12f, 0.14f), fogDensity = 0.0140f, moteColor = floatArrayOf(1.0f, 0.34f, 0.26f)
+        )
+    )
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -255,6 +404,7 @@ class GameRenderer(
 
         heroGlbModel?.release(); heroGlbModel = null
         medievalSwordModel?.release(); medievalSwordModel = null
+        tenebraSwordModel?.release(); tenebraSwordModel = null
         medievalShieldModel?.release(); medievalShieldModel = null
         wolfGlbModel?.release(); wolfGlbModel = null
         horseGlbModel?.release(); horseGlbModel = null
@@ -264,17 +414,45 @@ class GameRenderer(
         npcSwordsmanGlbModel?.release(); npcSwordsmanGlbModel = null
         npcSchoolBoyGlbModel?.release(); npcSchoolBoyGlbModel = null
         goblinGlbModel?.release(); goblinGlbModel = null
+        vulkarosGlbModel?.release(); vulkarosGlbModel = null
         caveTrollGlbModel?.release(); caveTrollGlbModel = null
+        iceMonsterGlbModel?.release(); iceMonsterGlbModel = null
         snowVillageMesh?.release(); snowVillageMesh = null
         winterVillageMesh?.release(); winterVillageMesh = null
         volcanoIslandGlbModel?.release(); volcanoIslandGlbModel = null
         shroomGlbModel?.release(); shroomGlbModel = null; shroomAnimator = null
+        portalGlbModel?.release(); portalGlbModel = null
+        portalSwirlTex = 0
+        releaseNatureArray(oakNatureMeshes)
+        releaseNatureArray(birchNatureMeshes)
+        releaseNatureArray(spruceNatureMeshes)
+        releaseNatureArray(sakuraNatureMeshes)
+        releaseNatureArray(shrubNatureMeshes)
+        releaseNatureArray(meadowRockMeshes)
+        releaseNatureArray(volcanicRockMeshes)
+        releaseNatureArray(flowerNatureMeshes)
+        releaseNatureArray(grassNatureMeshes)
+        releaseNatureArray(reedNatureMesh)
+        releaseNatureArray(fernNatureMesh)
+        releaseNatureArray(hostaNatureMesh)
+        releaseNatureArray(succulentNatureMesh)
+        releaseNatureArray(mushroomNatureMeshes)
+        releaseNatureArray(lavenderMushroomMesh)
+        villagePropModels.values.forEach { it.release() }
+        villagePropModels.clear()
+        castleModels.values.forEach { it.release() }
+        castleModels.clear()
+        dungeonModels.values.forEach { it.release() }
+        dungeonModels.clear()
         palmLeavesTex = 0; oakLeavesTex = 0; pineLeavesTex = 0
         birchLeavesTex = 0; mapleLeavesTex = 0; flowersTex = 0; grassTex = 0
         palmTrunkTex = 0; oakBarkTex = 0; pineBarkTex = 0
         birchBarkTex = 0; mapleBarkTex = 0; rocksTex = 0
         TerrainMath.releaseWinterHeightMap()
         TerrainMath.releaseVolcanoHeightMap()
+        TerrainMath.releaseSnowWalls()
+        TerrainMath.releaseWinterWalls()
+        TerrainMath.releaseVolcanoWalls()
         initStep = 0
         engineReady = false
         coreLoadStep = 0
@@ -310,6 +488,8 @@ class GameRenderer(
                 uAlpha = worldShader.uniform("uAlpha")
                 uDetailMode = worldShader.uniform("uDetailMode")
                 uTime = worldShader.uniform("uTime")
+                uCutawayFocus = worldShader.uniform("uCutawayFocus")
+                uCutawayRadius = worldShader.uniform("uCutawayRadius")
                 aPos = worldShader.attrib("aPosition")
                 aNormal = worldShader.attrib("aNormal")
                 aColor = worldShader.attrib("aColor")
@@ -346,6 +526,7 @@ class GameRenderer(
                 texUFogColor = texturedShader.uniform("uFogColor")
                 texUFogDensity = texturedShader.uniform("uFogDensity")
                 texUCameraPos = texturedShader.uniform("uCameraPos")
+                texUAlpha = texturedShader.uniform("uAlpha")
                 texAPos = texturedShader.attrib("aPosition")
                 texANormal = texturedShader.attrib("aNormal")
                 texAUv = texturedShader.attrib("aUv")
@@ -364,12 +545,30 @@ class GameRenderer(
                 glbUCameraPos = glbShader.uniform("uCameraPos")
                 glbUHitFlash = glbShader.uniform("uHitFlash")
                 glbUClassTint = glbShader.uniform("uClassTint")
+                glbUCutawayFocus = glbShader.uniform("uCutawayFocus")
+                glbUCutawayRadius = glbShader.uniform("uCutawayRadius")
+                glbUAlpha = glbShader.uniform("uAlpha")
                 glbAPos = glbShader.attrib("aPosition")
                 glbANormal = glbShader.attrib("aNormal")
                 glbAUv = glbShader.attrib("aUv")
                 glbASkinWeights = glbShader.attrib("aSkinWeights")
                 glbUBones = glbShader.uniform("uBones[0]")
                 if (glbUBones < 0) glbUBones = glbShader.uniform("uBones")
+                glbShader.use()
+                GLES20.glUniform1f(glbUCutawayRadius, 0f)
+                GLES20.glUniform1f(glbUAlpha, 1f)
+
+                portalSwirlShader = ShaderProgram(
+                    ShaderProgram.PORTAL_SWIRL_VERTEX_SHADER,
+                    ShaderProgram.PORTAL_SWIRL_FRAGMENT_SHADER
+                )
+                psUMvp = portalSwirlShader.uniform("uMvpMatrix")
+                psUTexture = portalSwirlShader.uniform("uTexture")
+                psUColor = portalSwirlShader.uniform("uColor")
+                psUAlpha = portalSwirlShader.uniform("uAlpha")
+                psUPulse = portalSwirlShader.uniform("uPulse")
+                psAPos = portalSwirlShader.attrib("aPosition")
+                psAUv = portalSwirlShader.attrib("aUv")
                 initStep = 3
             }
             3 -> {
@@ -378,7 +577,7 @@ class GameRenderer(
             }
             4 -> {
                 val zone = synchronized(simulation.lock) { simulation.currentZone }
-                if (zone != ZoneId.WINTER_VILLAGE && zone != ZoneId.VOLCANO_ISLAND) {
+                if (zone != ZoneId.WINTER_VILLAGE && zone != ZoneId.VOLCANO_ISLAND && zone != ZoneId.ROMINA_DUNGEON) {
                     terrainMesh = TerrainMath.buildTerrainMesh(zone)
                     loadedTerrainZone = zone
                 } else {
@@ -401,37 +600,56 @@ class GameRenderer(
      * Shared assets that are still required by the new zone stay resident to avoid reload stutter.
      */
     private fun unloadUnusedZoneAssets(zone: ZoneId) {
-        val needWolf = zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST
-        val needShroom = zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST
+        val needWolf = zone == ZoneId.ROMINA || zone.isRominaDungeon
+        val needShroom = zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.ROMINA_DUNGEON
         val needDragon = zone == ZoneId.EMBER_CANYON
         val needVolcanoMobs = zone == ZoneId.EMBER_CANYON || zone == ZoneId.VOLCANO_ISLAND
-        val needTroll = zone == ZoneId.EMERALD_FOREST
+        val needGoblin = zone == ZoneId.EMERALD_FOREST || zone == ZoneId.EMERALD_CASTLE || zone.isRominaDungeon
+        val needTroll = zone == ZoneId.EMERALD_FOREST || zone == ZoneId.EMERALD_CASTLE || zone.isRominaDungeon
+        val needIceMonster = zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.WINTER_VILLAGE
         val needNpcAdv = zone == ZoneId.ROMINA || zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.WINTER_VILLAGE || zone == ZoneId.VOLCANO_ISLAND
-        val needNpcSword = zone == ZoneId.ROMINA || zone == ZoneId.EMBER_CANYON || zone == ZoneId.WINTER_VILLAGE
-        val needNpcBoy = zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.SNOW_VILLAGE
+        val needNpcSword = zone == ZoneId.ROMINA || zone == ZoneId.EMBER_CANYON || zone == ZoneId.WINTER_VILLAGE || zone == ZoneId.EMERALD_CASTLE || zone == ZoneId.ROMINA_DUNGEON
+        val needNpcBoy = zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.ROMINA_DUNGEON
         val needSnowVillage = zone == ZoneId.SNOW_VILLAGE
         val needWinterVillage = zone == ZoneId.WINTER_VILLAGE
         val needVolcanoIsland = zone == ZoneId.VOLCANO_ISLAND
+        val needCastle = zone == ZoneId.EMERALD_CASTLE
+        val needDungeon = zone.isRominaDungeon
 
         if (!needWolf) { wolfGlbModel?.release(); wolfGlbModel = null }
         if (!needShroom) { shroomGlbModel?.release(); shroomGlbModel = null; shroomAnimator = null }
         if (!needDragon) { dragonGlbModel?.release(); dragonGlbModel = null; dragonAnimator = null }
         if (!needVolcanoMobs) {
             magmaHoundGlbModel?.release(); magmaHoundGlbModel = null; magmaHoundAnimator = null
-            goblinGlbModel?.release(); goblinGlbModel = null
+            vulkarosGlbModel?.release(); vulkarosGlbModel = null
         }
+        if (!needGoblin) { goblinGlbModel?.release(); goblinGlbModel = null }
         if (!needTroll) { caveTrollGlbModel?.release(); caveTrollGlbModel = null }
+        if (!needIceMonster) { iceMonsterGlbModel?.release(); iceMonsterGlbModel = null }
         if (!needNpcAdv) { npcGlbModel?.release(); npcGlbModel = null }
         if (!needNpcSword) { npcSwordsmanGlbModel?.release(); npcSwordsmanGlbModel = null }
         if (!needNpcBoy) { npcSchoolBoyGlbModel?.release(); npcSchoolBoyGlbModel = null }
-        if (!needSnowVillage) { snowVillageMesh?.release(); snowVillageMesh = null }
+        if (!needSnowVillage) {
+            snowVillageMesh?.release(); snowVillageMesh = null
+            TerrainMath.releaseSnowWalls()
+        }
         if (!needWinterVillage) {
             winterVillageMesh?.release(); winterVillageMesh = null
             TerrainMath.releaseWinterHeightMap()
+            TerrainMath.releaseWinterWalls()
         }
         if (!needVolcanoIsland) {
             volcanoIslandGlbModel?.release(); volcanoIslandGlbModel = null
             TerrainMath.releaseVolcanoHeightMap()
+            TerrainMath.releaseVolcanoWalls()
+        }
+        if (!needCastle) {
+            castleModels.values.forEach { it.release() }
+            castleModels.clear()
+        }
+        if (!needDungeon) {
+            dungeonModels.values.forEach { it.release() }
+            dungeonModels.clear()
         }
         if (needWinterVillage || needVolcanoIsland) {
             // Custom sculpted GLB/SVLG zones supply their own ground, lake/ocean, and hills
@@ -440,7 +658,7 @@ class GameRenderer(
         }
 
         val needPalm = zone == ZoneId.ROMINA
-        val needForestFlora = zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST
+        val needForestFlora = zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.EMERALD_CASTLE
         val needMapleAndRocks = needForestFlora || zone == ZoneId.EMBER_CANYON
 
         if (!needPalm) {
@@ -456,11 +674,26 @@ class GameRenderer(
             birchBarkTex = deleteTex(birchBarkTex)
             flowersTex = deleteTex(flowersTex)
             grassTex = deleteTex(grassTex)
+            releaseNatureArray(oakNatureMeshes)
+            releaseNatureArray(birchNatureMeshes)
+            releaseNatureArray(spruceNatureMeshes)
+            releaseNatureArray(shrubNatureMeshes)
+            releaseNatureArray(meadowRockMeshes)
+            releaseNatureArray(flowerNatureMeshes)
+            releaseNatureArray(reedNatureMesh)
+            releaseNatureArray(fernNatureMesh)
+            releaseNatureArray(hostaNatureMesh)
+            releaseNatureArray(mushroomNatureMeshes)
+            releaseNatureArray(lavenderMushroomMesh)
         }
         if (!needMapleAndRocks) {
             mapleLeavesTex = deleteTex(mapleLeavesTex)
             mapleBarkTex = deleteTex(mapleBarkTex)
             rocksTex = deleteTex(rocksTex)
+            releaseNatureArray(sakuraNatureMeshes)
+            releaseNatureArray(volcanicRockMeshes)
+            releaseNatureArray(grassNatureMeshes)
+            releaseNatureArray(succulentNatureMesh)
         }
     }
 
@@ -470,17 +703,22 @@ class GameRenderer(
     private fun enqueueZoneAssets(zone: ZoneId) {
         zoneLoadQueue.clear()
         // Priority 1: Villages so the new scene geometry pops in immediately
-        if (zone == ZoneId.SNOW_VILLAGE && snowVillageMesh == null) {
-            zoneLoadQueue.add { snowVillageMesh = SnowVillageMesh.loadFromAssets(context, "models/snow_village.bin") }
+        if (zone == ZoneId.SNOW_VILLAGE) {
+            TerrainMath.loadSnowWalls(context, "models/snow_village_walls.bin")
+            if (snowVillageMesh == null) {
+                zoneLoadQueue.add { snowVillageMesh = SnowVillageMesh.loadFromAssets(context, "models/snow_village.bin") }
+            }
         }
         if (zone == ZoneId.WINTER_VILLAGE) {
             TerrainMath.loadWinterHeightMap(context, "models/winter_village_heights.bin")
+            TerrainMath.loadWinterWalls(context, "models/winter_village_walls.bin")
             if (winterVillageMesh == null) {
                 zoneLoadQueue.add { winterVillageMesh = SnowVillageMesh.loadFromAssets(context, "models/winter_village.bin") }
             }
         }
         if (zone == ZoneId.VOLCANO_ISLAND) {
             TerrainMath.loadVolcanoHeightMap(context, "models/volcano_island_heights.bin")
+            TerrainMath.loadVolcanoWalls(context, "models/volcano_island_walls.bin")
             if (volcanoIslandGlbModel == null) {
                 zoneLoadQueue.add {
                     volcanoIslandGlbModel = GlbModel.loadFromAssets(
@@ -491,6 +729,42 @@ class GameRenderer(
             }
         }
 
+        if (zone == ZoneId.EMERALD_CASTLE) {
+            for ((key, path) in castleAssets) {
+                if (!castleModels.containsKey(key)) {
+                    zoneLoadQueue.add {
+                        GlbModel.loadFromAssets(
+                            context = context, assetPath = path,
+                            preserveOrigin = true, maxTexDim = 256
+                        )?.let { castleModels[key] = it }
+                    }
+                }
+            }
+        }
+        if (zone.isRominaDungeon) {
+            for ((key, path) in dungeonAssets) {
+                if (!dungeonModels.containsKey(key)) {
+                    zoneLoadQueue.add {
+                        GlbModel.loadFromAssets(
+                            context = context, assetPath = path,
+                            preserveOrigin = true, maxTexDim = 256
+                        )?.let { dungeonModels[key] = it }
+                    }
+                }
+            }
+        }
+        if (zone == ZoneId.ROMINA || zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.WINTER_VILLAGE) {
+            for ((kind, path) in villagePropAssets) {
+                if (!villagePropModels.containsKey(kind)) {
+                    zoneLoadQueue.add {
+                        GlbModel.loadFromAssets(
+                            context = context, assetPath = path,
+                            preserveOrigin = true, maxTexDim = 256
+                        )?.let { villagePropModels[kind] = it }
+                    }
+                }
+            }
+        }
         // Priority 2: NPCs visible in this zone
         if ((zone == ZoneId.ROMINA || zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.WINTER_VILLAGE || zone == ZoneId.VOLCANO_ISLAND) && npcGlbModel == null) {
             zoneLoadQueue.add {
@@ -501,7 +775,7 @@ class GameRenderer(
                 )
             }
         }
-        if ((zone == ZoneId.ROMINA || zone == ZoneId.EMBER_CANYON || zone == ZoneId.WINTER_VILLAGE) && npcSwordsmanGlbModel == null) {
+        if ((zone == ZoneId.ROMINA || zone == ZoneId.EMBER_CANYON || zone == ZoneId.WINTER_VILLAGE || zone == ZoneId.EMERALD_CASTLE || zone == ZoneId.ROMINA_DUNGEON) && npcSwordsmanGlbModel == null) {
             zoneLoadQueue.add {
                 npcSwordsmanGlbModel = GlbModel.loadFromAssets(
                     context = context, assetPath = "models/npc_swordsman.glb",
@@ -510,7 +784,7 @@ class GameRenderer(
                 )
             }
         }
-        if ((zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.SNOW_VILLAGE) && npcSchoolBoyGlbModel == null) {
+        if ((zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.ROMINA_DUNGEON) && npcSchoolBoyGlbModel == null) {
             zoneLoadQueue.add {
                 npcSchoolBoyGlbModel = GlbModel.loadFromAssets(
                     context = context, assetPath = "models/npc_schoolboy.glb",
@@ -521,7 +795,7 @@ class GameRenderer(
         }
 
         // Priority 3: Monsters & bosses in this zone only
-        if (zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST) {
+        if (zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone.isRominaDungeon) {
             if (wolfGlbModel == null) {
                 zoneLoadQueue.add {
                     wolfGlbModel = GlbModel.loadFromAssets(
@@ -542,13 +816,24 @@ class GameRenderer(
                 }
             }
         }
-        if (zone == ZoneId.EMERALD_FOREST && caveTrollGlbModel == null) {
-            zoneLoadQueue.add {
-                caveTrollGlbModel = GlbModel.loadFromAssets(
-                    context = context, assetPath = "models/cave_troll.glb",
-                    targetHeight = 2.95f, enableNpcRig = true, npcRigVariant = 4,
-                    useEmbeddedSkinWeights = true, preserveOrigin = false, maxTexDim = 512
-                )
+        if (zone == ZoneId.EMERALD_FOREST || zone == ZoneId.EMERALD_CASTLE || zone.isRominaDungeon) {
+            if (caveTrollGlbModel == null) {
+                zoneLoadQueue.add {
+                    caveTrollGlbModel = GlbModel.loadFromAssets(
+                        context = context, assetPath = "models/cave_troll.glb",
+                        targetHeight = 2.95f, enableNpcRig = true, npcRigVariant = 4,
+                        useEmbeddedSkinWeights = true, preserveOrigin = false, maxTexDim = 512
+                    )
+                }
+            }
+            if (goblinGlbModel == null) {
+                zoneLoadQueue.add {
+                    goblinGlbModel = GlbModel.loadFromAssets(
+                        context = context, assetPath = "models/goblin_warrior.glb",
+                        targetHeight = 2.08f, enableNpcRig = true, npcRigVariant = 3,
+                        useEmbeddedSkinWeights = true, preserveOrigin = false, maxTexDim = 512
+                    )
+                }
             }
         }
         if (zone == ZoneId.EMBER_CANYON) {
@@ -576,14 +861,23 @@ class GameRenderer(
                     )
                 }
             }
-            if (goblinGlbModel == null) {
+            if (vulkarosGlbModel == null) {
                 zoneLoadQueue.add {
-                    goblinGlbModel = GlbModel.loadFromAssets(
-                        context = context, assetPath = "models/goblin_warrior.glb",
-                        targetHeight = 2.08f, enableNpcRig = true, npcRigVariant = 3,
-                        useEmbeddedSkinWeights = true, preserveOrigin = false, maxTexDim = 512
+                    vulkarosGlbModel = GlbModel.loadFromAssets(
+                        context = context, assetPath = "models/vulkaros.glb",
+                        targetHeight = 1.90f, enableNpcRig = true, npcRigVariant = 6,
+                        useEmbeddedSkinWeights = true, preserveOrigin = true, maxTexDim = 512
                     )
                 }
+            }
+        }
+        if ((zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.WINTER_VILLAGE) && iceMonsterGlbModel == null) {
+            zoneLoadQueue.add {
+                iceMonsterGlbModel = GlbModel.loadFromAssets(
+                    context = context, assetPath = "models/ice_monster.glb",
+                    targetHeight = 2.45f, enableNpcRig = true, npcRigVariant = 5,
+                    useEmbeddedSkinWeights = true, preserveOrigin = false, maxTexDim = 512
+                )
             }
         }
 
@@ -594,30 +888,84 @@ class GameRenderer(
                 if (palmTrunkTex == 0) palmTrunkTex = TexturedMesh.loadTextureFromAssets(context, "textures/palm_trunk.jpg", repeat = true, maxDim = 512)
             }
         }
-        if (zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST) {
-            if (oakLeavesTex == 0 || oakBarkTex == 0 || pineLeavesTex == 0 || pineBarkTex == 0) {
+        if (zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.EMERALD_CASTLE) {
+            if (oakNatureMeshes[0] == null) {
                 zoneLoadQueue.add {
-                    if (oakLeavesTex == 0) oakLeavesTex = TexturedMesh.loadTextureFromAssets(context, "textures/oak_leaves.png", repeat = false, maxDim = 512)
-                    if (oakBarkTex == 0) oakBarkTex = TexturedMesh.loadTextureFromAssets(context, "textures/oak_bark.jpg", repeat = true, maxDim = 512)
-                    if (pineLeavesTex == 0) pineLeavesTex = TexturedMesh.loadTextureFromAssets(context, "textures/pine_leaves.png", repeat = false, maxDim = 512)
-                    if (pineBarkTex == 0) pineBarkTex = TexturedMesh.loadTextureFromAssets(context, "textures/pine_bark.jpg", repeat = true, maxDim = 512)
+                    oakNatureMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/oak_1.bin")
+                    oakNatureMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/oak_2.bin")
+                    oakNatureMeshes[2] = SnowVillageMesh.loadFromAssets(context, "models/nature/oak_3.bin")
                 }
             }
-            if (birchLeavesTex == 0 || birchBarkTex == 0 || flowersTex == 0 || grassTex == 0) {
+            if (spruceNatureMeshes[0] == null) {
                 zoneLoadQueue.add {
-                    if (birchLeavesTex == 0) birchLeavesTex = TexturedMesh.loadTextureFromAssets(context, "textures/birch_leaves.png", repeat = false, maxDim = 512)
-                    if (birchBarkTex == 0) birchBarkTex = TexturedMesh.loadTextureFromAssets(context, "textures/birch_bark.jpg", repeat = true, maxDim = 512)
-                    if (flowersTex == 0) flowersTex = TexturedMesh.loadTextureFromAssets(context, "textures/flowers.png", repeat = false, maxDim = 512)
-                    if (grassTex == 0) grassTex = TexturedMesh.loadTextureFromAssets(context, "textures/grass_grad.png", repeat = false, maxDim = 256)
+                    spruceNatureMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/spruce_1.bin")
+                    spruceNatureMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/spruce_2.bin")
+                    spruceNatureMeshes[2] = SnowVillageMesh.loadFromAssets(context, "models/nature/spruce_3.bin")
+                }
+            }
+            if (birchNatureMeshes[0] == null || shrubNatureMeshes[0] == null) {
+                zoneLoadQueue.add {
+                    if (birchNatureMeshes[0] == null) {
+                        birchNatureMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/birch_1.bin")
+                        birchNatureMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/birch_2.bin")
+                    }
+                    if (shrubNatureMeshes[0] == null) {
+                        shrubNatureMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/shrub_boxwood.bin")
+                        shrubNatureMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/shrub_juniper.bin")
+                        shrubNatureMeshes[2] = SnowVillageMesh.loadFromAssets(context, "models/nature/shrub_azalea.bin")
+                    }
+                }
+            }
+            if (meadowRockMeshes[0] == null || flowerNatureMeshes[0] == null) {
+                zoneLoadQueue.add {
+                    if (meadowRockMeshes[0] == null) {
+                        meadowRockMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/rock_granite_1.bin")
+                        meadowRockMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/rock_granite_2.bin")
+                        meadowRockMeshes[2] = SnowVillageMesh.loadFromAssets(context, "models/nature/rock_river_1.bin")
+                    }
+                    if (flowerNatureMeshes[0] == null) {
+                        flowerNatureMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/flower_daisy.bin")
+                        flowerNatureMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/flower_tulip.bin")
+                        flowerNatureMeshes[2] = SnowVillageMesh.loadFromAssets(context, "models/nature/flower_lavender.bin")
+                    }
+                }
+            }
+            if (fernNatureMesh[0] == null || mushroomNatureMeshes[0] == null) {
+                zoneLoadQueue.add {
+                    if (fernNatureMesh[0] == null) {
+                        fernNatureMesh[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/foliage_fern.bin")
+                        hostaNatureMesh[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/foliage_hosta.bin")
+                        reedNatureMesh[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/grass_reed.bin")
+                    }
+                    if (mushroomNatureMeshes[0] == null) {
+                        mushroomNatureMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/mushroom_agaric.bin")
+                        mushroomNatureMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/mushroom_forest.bin")
+                        lavenderMushroomMesh[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/mushroom_lavender.bin")
+                    }
                 }
             }
         }
-        if (zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.EMBER_CANYON) {
-            if (mapleLeavesTex == 0 || mapleBarkTex == 0 || rocksTex == 0) {
+        if (zone == ZoneId.ROMINA || zone == ZoneId.EMERALD_FOREST || zone == ZoneId.EMERALD_CASTLE || zone == ZoneId.EMBER_CANYON) {
+            if (sakuraNatureMeshes[0] == null) {
                 zoneLoadQueue.add {
-                    if (mapleLeavesTex == 0) mapleLeavesTex = TexturedMesh.loadTextureFromAssets(context, "textures/maple_leaves.png", repeat = false, maxDim = 512)
-                    if (mapleBarkTex == 0) mapleBarkTex = TexturedMesh.loadTextureFromAssets(context, "textures/maple_bark.jpg", repeat = true, maxDim = 512)
-                    if (rocksTex == 0) rocksTex = TexturedMesh.loadTextureFromAssets(context, "textures/rocks.jpg", repeat = true, maxDim = 512)
+                    sakuraNatureMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/sakura_1.bin")
+                    sakuraNatureMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/sakura_2.bin")
+                }
+            }
+            if (volcanicRockMeshes[0] == null || grassNatureMeshes[0] == null) {
+                zoneLoadQueue.add {
+                    if (volcanicRockMeshes[0] == null) {
+                        volcanicRockMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/rock_sandstone_1.bin")
+                        volcanicRockMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/rock_slate_1.bin")
+                        volcanicRockMeshes[2] = SnowVillageMesh.loadFromAssets(context, "models/nature/rock_slate_2.bin")
+                    }
+                    if (grassNatureMeshes[0] == null) {
+                        grassNatureMeshes[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/grass_meadow.bin")
+                        grassNatureMeshes[1] = SnowVillageMesh.loadFromAssets(context, "models/nature/grass_dry.bin")
+                    }
+                    if (succulentNatureMesh[0] == null) {
+                        succulentNatureMesh[0] = SnowVillageMesh.loadFromAssets(context, "models/nature/foliage_succulent.bin")
+                    }
                 }
             }
         }
@@ -628,7 +976,7 @@ class GameRenderer(
      * assets on demand and unloads everything from inactive zones to keep RAM/VRAM low.
      */
     private fun loadNextAssetSlice(zone: ZoneId) {
-        if (coreLoadStep < 5) {
+        if (coreLoadStep < 6) {
             when (coreLoadStep) {
                 0 -> coreLoadStep = 1
                 1 -> {
@@ -661,8 +1009,25 @@ class GameRenderer(
                     )
                     coreLoadStep = 5
                 }
+                5 -> {
+                    portalGlbModel = GlbModel.loadFromAssets(
+                        context = context, assetPath = "models/portal.glb",
+                        preserveOrigin = true, maxTexDim = 512, repeatTextures = true
+                    )
+                    portalSwirlTex = TexturedMesh.loadTextureFromAssets(
+                        context, "textures/portal_swirl.png", repeat = false, maxDim = 256
+                    )
+                    coreLoadStep = 6
+                }
             }
             return
+        }
+
+        if (simulation.equippedWeaponId == "wpn_tenebra" && tenebraSwordModel == null) {
+            tenebraSwordModel = GlbModel.loadFromAssets(
+                context = context, assetPath = "models/tenebra_mh3.glb",
+                preserveOrigin = true, maxTexDim = 512
+            )
         }
 
         if (activeAssetZone != zone) {
@@ -699,16 +1064,20 @@ class GameRenderer(
         simulation.step(dt)
         val zone = synchronized(simulation.lock) { simulation.currentZone }
         loadNextAssetSlice(zone)
-        if (zone != ZoneId.WINTER_VILLAGE && zone != ZoneId.VOLCANO_ISLAND && (loadedTerrainZone != zone || terrainMesh == null)) {
+        if (zone != ZoneId.WINTER_VILLAGE && zone != ZoneId.VOLCANO_ISLAND && zone != ZoneId.ROMINA_DUNGEON && (loadedTerrainZone != zone || terrainMesh == null)) {
             terrainMesh = TerrainMath.buildTerrainMesh(zone)
             loadedTerrainZone = zone
         }
 
+        val liveDungeonFloor = if (zone == ZoneId.ROMINA_DUNGEON) {
+            synchronized(simulation.lock) { simulation.currentDungeonFloor }
+        } else 1
         val atm = when (zone) {
             ZoneId.ROMINA -> rominaAtm
-            ZoneId.EMERALD_FOREST -> forestAtm
+            ZoneId.EMERALD_FOREST, ZoneId.EMERALD_CASTLE -> forestAtm
             ZoneId.EMBER_CANYON, ZoneId.VOLCANO_ISLAND -> canyonAtm
             ZoneId.SNOW_VILLAGE, ZoneId.WINTER_VILLAGE -> snowAtm
+            ZoneId.ROMINA_DUNGEON -> dungeonAtms[(liveDungeonFloor - 1).coerceIn(0, dungeonAtms.lastIndex)]
         }
 
         GLES20.glClearColor(atm.horizon[0], atm.horizon[1], atm.horizon[2], 1f)
@@ -783,14 +1152,24 @@ class GameRenderer(
             drawMesh(meshes.floatingIsland, modelMatrix, 1f, 1f, 1f, 1f, 0.08f, 0f)
         }
 
-        // High-res Terrain (skip in custom-terrain zones so slopes, lake & ocean show unobstructed)
-        if (zone != ZoneId.WINTER_VILLAGE && zone != ZoneId.VOLCANO_ISLAND) {
+        val isHeroMounted = synchronized(simulation.lock) { simulation.isMounted && horseGlbModel != null }
+        val cutawayFocusY = heroY + if (isHeroMounted) 1.85f else 1.25f
+
+        // High-res Terrain (skip in custom-terrain / multi-floor dungeon zones so slopes, stairs & lower floors show unobstructed)
+        if (zone != ZoneId.WINTER_VILLAGE && zone != ZoneId.VOLCANO_ISLAND && zone != ZoneId.ROMINA_DUNGEON) {
             Matrix.setIdentityM(modelMatrix, 0)
             if (zone == ZoneId.SNOW_VILLAGE) {
                 // Lower base plane slightly so the village's own snowy ground & roads never z-fight
                 Matrix.translateM(modelMatrix, 0, 0f, -0.24f, 0f)
             }
+            if (!preview) {
+                GLES20.glUniform3f(uCutawayFocus, heroX, cutawayFocusY, heroZ)
+                GLES20.glUniform1f(uCutawayRadius, 2.05f)
+            } else {
+                GLES20.glUniform1f(uCutawayRadius, 0f)
+            }
             drawMesh(terrainMesh!!, modelMatrix, 1f, 1f, 1f, 1f, 0f, 1f)
+            GLES20.glUniform1f(uCutawayRadius, 0f)
         }
 
         // Optimized baked Snowy Village 3D scenes (1 GPU draw call each, double-sided for thin roofs)
@@ -805,9 +1184,16 @@ class GameRenderer(
                 GLES20.glUniform1f(uAlpha, 1f)
                 GLES20.glUniform1f(uEmissive, if (zone == ZoneId.WINTER_VILLAGE) 0.08f else 0.06f)
                 GLES20.glUniform1f(uDetailMode, 0f)
+                if (!preview) {
+                    GLES20.glUniform3f(uCutawayFocus, heroX, cutawayFocusY, heroZ)
+                    GLES20.glUniform1f(uCutawayRadius, 2.15f)
+                } else {
+                    GLES20.glUniform1f(uCutawayRadius, 0f)
+                }
                 GLES20.glDisable(GLES20.GL_CULL_FACE)
                 village.draw(aPos, aNormal, aColor)
                 GLES20.glEnable(GLES20.GL_CULL_FACE)
+                GLES20.glUniform1f(uCutawayRadius, 0f)
             }
         }
 
@@ -830,18 +1216,36 @@ class GameRenderer(
                 GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
                 GLES20.glUniform1f(glbUHitFlash, 0f)
                 GLES20.glUniform3f(glbUClassTint, 1f, 1f, 1f)
+                GLES20.glUniform1f(glbUAlpha, 1f)
+                if (!preview) {
+                    GLES20.glUniform3f(glbUCutawayFocus, heroX, cutawayFocusY, heroZ)
+                    GLES20.glUniform1f(glbUCutawayRadius, 2.15f)
+                } else {
+                    GLES20.glUniform1f(glbUCutawayRadius, 0f)
+                }
                 if (glbUBones >= 0) {
                     GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, identityBonesFlat, 0)
                 }
                 GLES20.glDisable(GLES20.GL_CULL_FACE)
                 island.draw(glbAPos, glbANormal, glbAUv, glbASkinWeights, glbUHasTex, glbUBaseColor, glbUTexture)
                 GLES20.glEnable(GLES20.GL_CULL_FACE)
+                GLES20.glUniform1f(glbUCutawayRadius, 0f)
                 activateWorldShader(atm, camPos, time)
             }
         }
 
+        // Modular medieval Emerald Castle scene (with smooth sightline cutaway dithering)
+        if (zone == ZoneId.EMERALD_CASTLE && castleModels.isNotEmpty()) {
+            drawEmeraldCastle(atm, camPos, time, heroX, cutawayFocusY, heroZ, preview)
+        }
+
+        // Continuous physical 7-floor Romina Dungeon (no teleports; render nearby floors & connecting stairs)
+        if (zone == ZoneId.ROMINA_DUNGEON && dungeonModels.isNotEmpty()) {
+            drawRominaDungeon(liveDungeonFloor, atm, camPos, time, heroX, cutawayFocusY, heroZ, preview)
+        }
+
         synchronized(simulation.lock) {
-            // Partition props into untextured world-shader props and texture-batched lists
+            // Partition props into opaque props vs obstacles blocking camera->hero sightline
             val oakProps = ArrayList<ZoneProp>()
             val pineProps = ArrayList<ZoneProp>()
             val palmProps = ArrayList<ZoneProp>()
@@ -851,41 +1255,183 @@ class GameRenderer(
             val flowerProps = ArrayList<ZoneProp>()
             val grassProps = ArrayList<ZoneProp>()
             val rockProps = ArrayList<ZoneProp>()
+            val fernProps = ArrayList<ZoneProp>()
+            val hostaProps = ArrayList<ZoneProp>()
+            val succulentProps = ArrayList<ZoneProp>()
+            val reedProps = ArrayList<ZoneProp>()
+            val mushroomProps = ArrayList<ZoneProp>()
+            val lavenderMushroomProps = ArrayList<ZoneProp>()
+
+            val occlUntextured = ArrayList<Pair<ZoneProp, Float>>()
+            val occlOakProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlPineProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlPalmProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlBirchProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlMapleProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlBushProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlRockProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlFernProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlReedProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlVillageGlbProps = ArrayList<Pair<ZoneProp, Float>>()
+            val occlPortals = ArrayList<Pair<com.example.game.PortalDef, Float>>()
+            val villageGlbProps = ArrayList<ZoneProp>()
 
             for (prop in simulation.props) {
+                val occAlpha = propOcclusionAlpha(prop, camPos, heroX, cutawayFocusY, heroZ, preview)
+                val blocking = occAlpha < 0.99f
                 when (prop.kind) {
-                    PropKind.OAK_TREE -> { if (oakBarkTex != 0 && oakLeavesTex != 0) oakProps.add(prop) else drawUntexturedProp(prop, meshes.oakTree, 0f, 0f) }
-                    PropKind.PINE_TREE -> { if (pineBarkTex != 0 && pineLeavesTex != 0) pineProps.add(prop) else drawUntexturedProp(prop, meshes.pineTree, 0f, 0f) }
-                    PropKind.PALM_TREE -> { if (palmTrunkTex != 0 && palmLeavesTex != 0) palmProps.add(prop) else drawUntexturedProp(prop, meshes.palmTrunk, 0f, 0f) }
-                    PropKind.BIRCH_TREE -> birchProps.add(prop)
-                    PropKind.MAPLE_TREE -> mapleProps.add(prop)
-                    PropKind.BUSH -> bushProps.add(prop)
-                    PropKind.GRASS_TUFT -> grassProps.add(prop)
-                    PropKind.FLOWER -> { if (flowersTex != 0) flowerProps.add(prop) else drawUntexturedProp(prop, meshes.flowerPatch, 0.08f, 0f) }
-                    PropKind.ROCK -> { if (rocksTex != 0) rockProps.add(prop) else drawUntexturedProp(prop, meshes.rock, 0f, 1f) }
-                    PropKind.COTTAGE -> drawUntexturedProp(prop, meshes.cottage, 0f, 0f)
-                    PropKind.MONUMENT -> {
-                        drawUntexturedProp(prop, meshes.monument, 0.22f, 2f)
-                        GLES20.glDepthMask(false)
-                        Matrix.setIdentityM(childMatrix, 0)
-                        Matrix.translateM(childMatrix, 0, prop.x, prop.y + 0.94f, prop.z)
-                        Matrix.rotateM(childMatrix, 0, time * 26f, 0f, 1f, 0f)
-                        Matrix.scaleM(childMatrix, 0, 2.35f, 1f, 2.35f)
-                        drawMesh(meshes.auraRuneRing, childMatrix, 0.45f, 0.94f, 1.0f, 0.65f, 0.85f, 0f)
-                        GLES20.glDepthMask(true)
+                    PropKind.OAK_TREE -> {
+                        if (oakNatureMeshes[0] != null) {
+                            if (blocking) occlOakProps.add(prop to occAlpha) else oakProps.add(prop)
+                        } else if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.oakTree, 0f, 0f)
                     }
-                    PropKind.LAMP_POST -> drawUntexturedProp(prop, meshes.lampPost, 0.16f, 0f)
-                    PropKind.CRYSTAL -> drawUntexturedProp(prop, meshes.crystalShard, 0.72f, 2f)
-                    PropKind.VOLCANIC_ARCH -> drawUntexturedProp(prop, meshes.volcanicArch, 0.10f, 0f)
+                    PropKind.PINE_TREE -> {
+                        if (spruceNatureMeshes[0] != null) {
+                            if (blocking) occlPineProps.add(prop to occAlpha) else pineProps.add(prop)
+                        } else if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.pineTree, 0f, 0f)
+                    }
+                    PropKind.PALM_TREE -> {
+                        if (palmTrunkTex != 0 && palmLeavesTex != 0) {
+                            if (blocking) occlPalmProps.add(prop to occAlpha) else palmProps.add(prop)
+                        } else if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.palmTrunk, 0f, 0f)
+                    }
+                    PropKind.BIRCH_TREE -> {
+                        if (birchNatureMeshes[0] != null) {
+                            if (blocking) occlBirchProps.add(prop to occAlpha) else birchProps.add(prop)
+                        } else if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.oakTree, 0f, 0f)
+                    }
+                    PropKind.MAPLE_TREE -> {
+                        if (sakuraNatureMeshes[0] != null) {
+                            if (blocking) occlMapleProps.add(prop to occAlpha) else mapleProps.add(prop)
+                        } else if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.oakTree, 0f, 0f)
+                    }
+                    PropKind.BUSH -> if (blocking) occlBushProps.add(prop to occAlpha) else bushProps.add(prop)
+                    PropKind.GRASS_TUFT -> grassProps.add(prop)
+                    PropKind.FLOWER -> flowerProps.add(prop)
+                    PropKind.ROCK -> {
+                        val hasRockPack = (zone == ZoneId.EMBER_CANYON && volcanicRockMeshes[0] != null) ||
+                            (zone != ZoneId.EMBER_CANYON && meadowRockMeshes[0] != null)
+                        if (hasRockPack) {
+                            if (blocking) occlRockProps.add(prop to occAlpha) else rockProps.add(prop)
+                        } else if (blocking) {
+                            occlUntextured.add(prop to occAlpha)
+                        } else {
+                            drawUntexturedProp(prop, meshes.rock, 0f, 1f)
+                        }
+                    }
+                    PropKind.NATURE_FERN -> if (blocking) occlFernProps.add(prop to occAlpha) else fernProps.add(prop)
+                    PropKind.NATURE_HOSTA -> hostaProps.add(prop)
+                    PropKind.NATURE_SUCCULENT -> succulentProps.add(prop)
+                    PropKind.NATURE_REED -> if (blocking) occlReedProps.add(prop to occAlpha) else reedProps.add(prop)
+                    PropKind.NATURE_MUSHROOM -> mushroomProps.add(prop)
+                    PropKind.NATURE_MUSHROOM_LAVENDER -> lavenderMushroomProps.add(prop)
+                    PropKind.COTTAGE -> if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.cottage, 0f, 0f)
+                    PropKind.MONUMENT -> {
+                        if (blocking) {
+                            occlUntextured.add(prop to occAlpha)
+                        } else {
+                            drawUntexturedProp(prop, meshes.monument, 0.22f, 2f)
+                            GLES20.glDepthMask(false)
+                            Matrix.setIdentityM(childMatrix, 0)
+                            Matrix.translateM(childMatrix, 0, prop.x, prop.y + 0.94f, prop.z)
+                            Matrix.rotateM(childMatrix, 0, time * 26f, 0f, 1f, 0f)
+                            Matrix.scaleM(childMatrix, 0, 2.35f, 1f, 2.35f)
+                            drawMesh(meshes.auraRuneRing, childMatrix, 0.45f, 0.94f, 1.0f, 0.65f, 0.85f, 0f)
+                            GLES20.glDepthMask(true)
+                        }
+                    }
+                    PropKind.LAMP_POST -> if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.lampPost, 0.16f, 0f)
+                    PropKind.CRYSTAL -> if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.crystalShard, 0.72f, 2f)
+                    PropKind.VOLCANIC_ARCH -> if (blocking) occlUntextured.add(prop to occAlpha) else drawUntexturedProp(prop, meshes.volcanicArch, 0.10f, 0f)
+                    PropKind.PROP_CRATE,
+                    PropKind.PROP_BARREL,
+                    PropKind.PROP_BARREL_DARK,
+                    PropKind.PROP_CAMPFIRE,
+                    PropKind.PROP_COOKING_SPIT,
+                    PropKind.PROP_BUCKET,
+                    PropKind.PROP_TUB,
+                    PropKind.PROP_TROUGH,
+                    PropKind.PROP_STOOL,
+                    PropKind.PROP_SACK_OPEN,
+                    PropKind.PROP_SACK_TIED,
+                    PropKind.PROP_FIREWOOD,
+                    PropKind.PROP_FENCE_SNOW,
+                    PropKind.PROP_PICKET_SNOW -> {
+                        if (blocking) occlVillageGlbProps.add(prop to occAlpha) else villageGlbProps.add(prop)
+                    }
                 }
             }
 
-            // Batch-draw real textured nature props using user's uploaded Quaternius textures!
-            val hasAnyTextured = oakProps.isNotEmpty() || pineProps.isNotEmpty() || palmProps.isNotEmpty() ||
-                birchProps.isNotEmpty() || mapleProps.isNotEmpty() || bushProps.isNotEmpty() ||
-                flowerProps.isNotEmpty() || grassProps.isNotEmpty() || rockProps.isNotEmpty()
+            // Ground shadows for both opaque & camera-blocking trees/rocks/shrubs/props
+            for (prop in oakProps) drawShadow(prop.x, prop.y, prop.z, 2.05f * prop.scale)
+            for ((prop, _) in occlOakProps) drawShadow(prop.x, prop.y, prop.z, 2.05f * prop.scale)
+            for (prop in birchProps) drawShadow(prop.x, prop.y, prop.z, 1.95f * prop.scale)
+            for ((prop, _) in occlBirchProps) drawShadow(prop.x, prop.y, prop.z, 1.95f * prop.scale)
+            for (prop in pineProps) drawShadow(prop.x, prop.y, prop.z, 1.45f * prop.scale)
+            for ((prop, _) in occlPineProps) drawShadow(prop.x, prop.y, prop.z, 1.45f * prop.scale)
+            for (prop in mapleProps) drawShadow(prop.x, prop.y, prop.z, 2.00f * prop.scale)
+            for ((prop, _) in occlMapleProps) drawShadow(prop.x, prop.y, prop.z, 2.00f * prop.scale)
+            for (prop in bushProps) drawShadow(prop.x, prop.y, prop.z, 0.85f * prop.scale)
+            for ((prop, _) in occlBushProps) drawShadow(prop.x, prop.y, prop.z, 0.85f * prop.scale)
+            for (prop in rockProps) drawShadow(prop.x, prop.y, prop.z, 1.05f * prop.scale)
+            for ((prop, _) in occlRockProps) drawShadow(prop.x, prop.y, prop.z, 1.05f * prop.scale)
+            for (prop in mushroomProps) drawShadow(prop.x, prop.y, prop.z, 0.42f * prop.scale)
+            for (prop in lavenderMushroomProps) drawShadow(prop.x, prop.y, prop.z, 0.44f * prop.scale)
 
-            if (hasAnyTextured) {
+            // Batch-draw stylized low-poly nature pack assets (trees, shrubs, rocks, flowers, grass, reeds, foliage, mushrooms)
+            val hasNewNature = oakProps.isNotEmpty() || pineProps.isNotEmpty() ||
+                birchProps.isNotEmpty() || mapleProps.isNotEmpty() || bushProps.isNotEmpty() ||
+                rockProps.isNotEmpty() || flowerProps.isNotEmpty() || grassProps.isNotEmpty() ||
+                fernProps.isNotEmpty() || hostaProps.isNotEmpty() || succulentProps.isNotEmpty() ||
+                reedProps.isNotEmpty() || mushroomProps.isNotEmpty() || lavenderMushroomProps.isNotEmpty()
+            val isVolcanic = zone == ZoneId.EMBER_CANYON
+            if (hasNewNature) {
+                GLES20.glDisable(GLES20.GL_CULL_FACE)
+                for (prop in oakProps) pickNatureMesh(oakNatureMeshes, prop)?.let { drawNatureMesh(it, prop) }
+                for (prop in birchProps) pickNatureMesh(birchNatureMeshes, prop)?.let { drawNatureMesh(it, prop) }
+                for (prop in pineProps) pickNatureMesh(spruceNatureMeshes, prop)?.let { drawNatureMesh(it, prop) }
+                for (prop in mapleProps) pickNatureMesh(sakuraNatureMeshes, prop)?.let {
+                    if (isVolcanic) drawNatureMesh(it, prop, 1f, 1.18f, 0.68f, 0.50f)
+                    else drawNatureMesh(it, prop)
+                }
+                for (prop in bushProps) pickNatureMesh(shrubNatureMeshes, prop)?.let { drawNatureMesh(it, prop) }
+
+                val rockSet = if (isVolcanic) volcanicRockMeshes else meadowRockMeshes
+                for (prop in rockProps) {
+                    val mesh = pickNatureMesh(rockSet, prop)
+                    if (mesh != null) {
+                        if (isVolcanic) drawNatureMesh(mesh, prop, 1f, 0.92f, 0.72f, 0.66f)
+                        else drawNatureMesh(mesh, prop)
+                    } else {
+                        drawUntexturedProp(prop, meshes.rock, 0f, 1f)
+                    }
+                }
+                for (prop in flowerProps) {
+                    val mesh = pickNatureMesh(flowerNatureMeshes, prop)
+                    if (mesh != null) drawNatureMesh(mesh, prop)
+                    else drawUntexturedProp(prop, meshes.flowerPatch, 0.08f, 0f)
+                }
+                for (prop in grassProps) {
+                    val grassMesh = when {
+                        isVolcanic -> grassNatureMeshes[1] ?: grassNatureMeshes[0]
+                        zone == ZoneId.ROMINA -> pickNatureMesh(grassNatureMeshes, prop)
+                        else -> grassNatureMeshes[0]
+                    }
+                    if (grassMesh != null) drawNatureMesh(grassMesh, prop)
+                }
+                fernNatureMesh[0]?.let { fm -> for (prop in fernProps) drawNatureMesh(fm, prop) }
+                hostaNatureMesh[0]?.let { hm -> for (prop in hostaProps) drawNatureMesh(hm, prop) }
+                succulentNatureMesh[0]?.let { sm -> for (prop in succulentProps) drawNatureMesh(sm, prop) }
+                reedNatureMesh[0]?.let { rm -> for (prop in reedProps) drawNatureMesh(rm, prop) }
+                for (prop in mushroomProps) pickNatureMesh(mushroomNatureMeshes, prop)?.let { drawNatureMesh(it, prop) }
+                lavenderMushroomMesh[0]?.let { lm ->
+                    for (prop in lavenderMushroomProps) drawNatureMesh(lm, prop, 1f, 1.08f, 0.96f, 1.18f, 0.36f)
+                }
+                GLES20.glEnable(GLES20.GL_CULL_FACE)
+            }
+
+            // Batch-draw remaining textured nature props (Romina palms)
+            if (palmProps.isNotEmpty()) {
                 texturedShader.use()
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glUniform1i(texUTexture, 0)
@@ -897,68 +1443,66 @@ class GameRenderer(
                 GLES20.glUniform3fv(texUFogColor, 1, atm.horizon, 0)
                 GLES20.glUniform1f(texUFogDensity, atm.fogDensity)
                 GLES20.glUniform3fv(texUCameraPos, 1, camPos, 0)
+                GLES20.glUniform1f(texUAlpha, 1.0f)
 
-                // Pass A: Rigid solid bark trunks & mossy rocks (wind = 0, backface culling ON)
+                // Pass A: Rigid solid palm trunks (wind = 0, backface culling ON)
                 GLES20.glEnable(GLES20.GL_CULL_FACE)
                 GLES20.glUniform1f(texUWind, 0f)
-                drawTexturedBatch(oakBarkTex, oakProps, meshes.oakTrunkTextured)
-                drawTexturedBatch(pineBarkTex, pineProps, meshes.pineTrunkTextured)
                 drawTexturedBatch(palmTrunkTex, palmProps, meshes.palmTrunkTextured)
-                drawTexturedBatch(birchBarkTex, birchProps, meshes.birchTrunkTextured)
-                drawTexturedBatch(mapleBarkTex, mapleProps, meshes.mapleTrunkTextured)
-                drawTexturedBatch(rocksTex, rockProps, meshes.rockTextured)
 
-                // Pass B: Double-sided breeze-swaying foliage canopies, bushes, flowers & grass
+                // Pass B: Double-sided breeze-swaying palm fronds
                 GLES20.glDisable(GLES20.GL_CULL_FACE)
-                GLES20.glUniform1f(texUWind, 0.085f)
-                drawTexturedBatch(oakLeavesTex, oakProps, meshes.oakCanopyTextured)
-                drawTexturedBatch(pineLeavesTex, pineProps, meshes.pineCanopyTextured)
-                drawTexturedBatch(birchLeavesTex, birchProps, meshes.birchCanopyTextured)
-                drawTexturedBatch(mapleLeavesTex, mapleProps, meshes.mapleCanopyTextured)
-                drawTexturedBatch(oakLeavesTex, bushProps, meshes.bushTextured)
-
                 GLES20.glUniform1f(texUWind, 0.14f)
                 drawTexturedBatch(palmLeavesTex, palmProps, meshes.palmCrown, 0.54f, 4.25f, 0f)
-                GLES20.glUniform1f(texUWind, 0.095f)
-                drawTexturedBatch(flowersTex, flowerProps, meshes.flowerPatchTextured)
-                drawTexturedBatch(grassTex, grassProps, meshes.grassTuftTextured)
 
                 GLES20.glEnable(GLES20.GL_CULL_FACE)
                 activateWorldShader(atm, camPos, time)
             }
 
-            // Glowing Zone Portals
+            // Render decorative medieval village GLB props (crates, barrels, campfires, sacks, snowy fences, etc.)
+            for ((prop, _) in occlVillageGlbProps) {
+                val shadowR = when (prop.kind) {
+                    PropKind.PROP_CAMPFIRE, PropKind.PROP_COOKING_SPIT -> 0.85f
+                    PropKind.PROP_TROUGH, PropKind.PROP_FENCE_SNOW, PropKind.PROP_PICKET_SNOW -> 0.95f
+                    else -> 0.55f
+                }
+                drawShadow(prop.x, prop.y, prop.z, shadowR)
+            }
+            if (villageGlbProps.isNotEmpty()) {
+                for (prop in villageGlbProps) {
+                    val model = villagePropModels[prop.kind] ?: continue
+                    val shadowR = when (prop.kind) {
+                        PropKind.PROP_CAMPFIRE, PropKind.PROP_COOKING_SPIT -> 0.85f
+                        PropKind.PROP_TROUGH, PropKind.PROP_FENCE_SNOW, PropKind.PROP_PICKET_SNOW -> 0.95f
+                        else -> 0.55f
+                    }
+                    drawShadow(prop.x, prop.y, prop.z, shadowR)
+                    // Subtle warm ember flicker for campfires
+                    val glow = if (prop.kind == PropKind.PROP_CAMPFIRE || prop.kind == PropKind.PROP_COOKING_SPIT) {
+                        0.18f + sin(time * 9f + prop.x) * 0.08f
+                    } else 0f
+                    Matrix.setIdentityM(modelMatrix, 0)
+                    Matrix.translateM(modelMatrix, 0, prop.x, prop.y, prop.z)
+                    Matrix.rotateM(modelMatrix, 0, prop.yaw, 0f, 1f, 0f)
+                    Matrix.scaleM(modelMatrix, 0, prop.scale, prop.scale, prop.scale)
+                    drawStaticGlb(model, modelMatrix, atm, camPos, 1f, 1f, 1f, glow)
+                }
+                activateWorldShader(atm, camPos, time)
+            }
+
+            // Glowing Zone Portals (ornate textured GLB arch + animated tinted energy vortex)
+            val portalModel = portalGlbModel
             for (portal in simulation.portals) {
                 val py = TerrainMath.getHeight(zone, portal.x, portal.z)
-                val faceYaw = when {
-                    portal.id == "p_to_snow" -> 65f
-                    portal.z < 0 -> 0f
-                    else -> 180f
+                drawShadow(portal.x, py, portal.z, 3.1f)
+                val portalOccAlpha = portalOcclusionAlpha(portal.x, py, portal.z, camPos, heroX, cutawayFocusY, heroZ, preview)
+                if (portalOccAlpha < 0.99f) {
+                    occlPortals.add(portal to portalOccAlpha)
+                    continue
                 }
-                Matrix.setIdentityM(modelMatrix, 0)
-                Matrix.translateM(modelMatrix, 0, portal.x, py, portal.z)
-                Matrix.rotateM(modelMatrix, 0, faceYaw, 0f, 1f, 0f)
-                drawMesh(meshes.portalArch, modelMatrix, 1f, 1f, 1f, 1f, 0.12f, 2f)
-
-                Matrix.translateM(modelMatrix, 0, 0f, 2.35f, 0f)
-                Matrix.rotateM(modelMatrix, 0, time * 60f, 0f, 0f, 1f)
-                Matrix.translateM(modelMatrix, 0, 0f, -2.35f, 0f)
-                val ringR: Float
-                val ringG: Float
-                val ringB: Float
-                when (portal.targetZone) {
-                    ZoneId.EMBER_CANYON -> { ringR = 1.0f; ringG = 0.50f; ringB = 0.25f }
-                    ZoneId.VOLCANO_ISLAND -> { ringR = 1.0f; ringG = 0.36f; ringB = 0.14f }
-                    ZoneId.SNOW_VILLAGE -> { ringR = 0.55f; ringG = 0.88f; ringB = 1.0f }
-                    ZoneId.WINTER_VILLAGE -> { ringR = 0.45f; ringG = 0.78f; ringB = 1.0f }
-                    else -> { ringR = 0.40f; ringG = 1.0f; ringB = 1.0f }
-                }
-                drawMesh(
-                    meshes.portalRing, modelMatrix,
-                    ringR, ringG, ringB,
-                    0.95f, 0.90f, 2f
-                )
+                drawSinglePortal(portal, py, portalModel, atm, camPos, time, 1f)
             }
+            if (portalModel != null) activateWorldShader(atm, camPos, time)
 
             // NPCs (3 distinct rigged anime GLB models distributed across town & zones!)
             for (npc in simulation.npcs) {
@@ -1086,6 +1630,7 @@ class GameRenderer(
                         hitFlash = simulation.heroHitFlash,
                         isDead = simulation.heroHp <= 0,
                         weaponPlus = simulation.weaponEnhancePlus,
+                        equippedWeaponId = simulation.equippedWeaponId,
                         heroLevel = simulation.heroLevel,
                         classTint = heroColor,
                         isMounted = isMounted
@@ -1137,15 +1682,13 @@ class GameRenderer(
 
                 Matrix.setIdentityM(modelMatrix, 0)
                 val bob = when (m.type) {
-                    MonsterType.SLIME -> kotlin.math.abs(sin(m.animPhase)) * 0.35f
                     MonsterType.IMP -> 0.28f + sin(m.animPhase) * 0.22f
                     MonsterType.DRAGON_BOSS -> 0.18f + sin(m.animPhase * 0.8f) * 0.14f
                     else -> 0f
                 }
                 Matrix.translateM(modelMatrix, 0, m.x, my + bob, m.z)
                 Matrix.rotateM(modelMatrix, 0, m.yaw, 0f, 1f, 0f)
-                val squash = if (m.type == MonsterType.SLIME) 1f + sin(m.animPhase * 2f) * 0.08f else 1f
-                Matrix.scaleM(modelMatrix, 0, sc * squash, sc / squash, sc * squash)
+                Matrix.scaleM(modelMatrix, 0, sc, sc, sc)
 
                 val flash = m.hitFlash
                 val tr = 1f; val tg = 1f - flash * 0.55f; val tb = 1f - flash * 0.55f
@@ -1158,7 +1701,9 @@ class GameRenderer(
                 val hAnim = magmaHoundAnimator
                 val mAnim = monsterAnimator
                 val goblinGlb = goblinGlbModel
+                val vulkarosGlb = vulkarosGlbModel
                 val trollGlb = caveTrollGlbModel
+                val iceGlb = iceMonsterGlbModel
                 if (m.type == MonsterType.WOLF && wolfGlb != null) {
                     drawAnimatedWolf(
                         wolfGlb = wolfGlb,
@@ -1219,10 +1764,33 @@ class GameRenderer(
                         camPos = camPos,
                         time = time
                     )
+                } else if (m.type == MonsterType.VULKAROS && vulkarosGlb != null) {
+                    drawGlbVulkaros(
+                        model = vulkarosGlb,
+                        animator = mAnim,
+                        m = m,
+                        my = my,
+                        sc = sc,
+                        flash = flash,
+                        atm = atm,
+                        camPos = camPos,
+                        time = time
+                    )
                 } else if (m.type == MonsterType.TREANT && trollGlb != null) {
                     drawGlbBipedMonster(
                         model = trollGlb,
                         isTroll = true,
+                        m = m,
+                        my = my,
+                        sc = sc,
+                        flash = flash,
+                        atm = atm,
+                        camPos = camPos,
+                        time = time
+                    )
+                } else if (m.type == MonsterType.ICE_MONSTER && iceGlb != null) {
+                    drawGlbIceMonster(
+                        model = iceGlb,
                         m = m,
                         my = my,
                         sc = sc,
@@ -1249,12 +1817,11 @@ class GameRenderer(
                     drawArticulatedDragon(mAnim, m, my, bob, sc, tr, tg, tb, flash, atm, camPos, time)
                 } else {
                     val mesh = when (m.type) {
-                        MonsterType.SLIME -> meshes.slimeMesh
                         MonsterType.SHROOM -> meshes.shroomMesh
                         MonsterType.WOLF, MonsterType.MAGMA_HOUND, MonsterType.LIZARD -> meshes.wolfMesh
                         MonsterType.IMP -> meshes.impMesh
-                        MonsterType.TREANT -> meshes.treantMesh
-                        MonsterType.EMBER_KNIGHT -> meshes.emberKnightMesh
+                        MonsterType.TREANT, MonsterType.ICE_MONSTER -> meshes.treantMesh
+                        MonsterType.EMBER_KNIGHT, MonsterType.VULKAROS -> meshes.emberKnightMesh
                         MonsterType.DRAGON_BOSS -> meshes.dragonBodyMesh
                     }
                     drawMesh(mesh, modelMatrix, tr, tg, tb, 1f, flash * 0.7f, 2f)
@@ -1269,11 +1836,26 @@ class GameRenderer(
                 Matrix.setIdentityM(modelMatrix, 0)
                 Matrix.translateM(modelMatrix, 0, drop.x, drop.y + 0.35f + bob, drop.z)
                 Matrix.rotateM(modelMatrix, 0, time * 120f, 0f, 1f, 0f)
-                if (drop.isRare) {
-                    Matrix.scaleM(modelMatrix, 0, 1.35f, 1.35f, 1.35f)
-                    drawMesh(meshes.lootCoin, modelMatrix, 0.45f, 0.94f, 1.0f, 1f, 0.88f, 2f)
-                } else {
-                    drawMesh(meshes.lootCoin, modelMatrix, 1f, 0.86f, 0.25f, 1f, 0.80f, 2f)
+                when (drop.droppedRarity) {
+                    ItemRarity.LEGENDARY -> {
+                        Matrix.scaleM(modelMatrix, 0, 1.65f, 1.65f, 1.65f)
+                        drawMesh(meshes.lootCoin, modelMatrix, 1.0f, 0.45f, 0.95f, 1f, 0.96f, 2f)
+                    }
+                    ItemRarity.EPIC -> {
+                        Matrix.scaleM(modelMatrix, 0, 1.48f, 1.48f, 1.48f)
+                        drawMesh(meshes.lootCoin, modelMatrix, 0.78f, 0.48f, 1.0f, 1f, 0.92f, 2f)
+                    }
+                    ItemRarity.RARE -> {
+                        Matrix.scaleM(modelMatrix, 0, 1.35f, 1.35f, 1.35f)
+                        drawMesh(meshes.lootCoin, modelMatrix, 0.45f, 0.94f, 1.0f, 1f, 0.88f, 2f)
+                    }
+                    ItemRarity.COMMON -> {
+                        Matrix.scaleM(modelMatrix, 0, 1.15f, 1.15f, 1.15f)
+                        drawMesh(meshes.lootCoin, modelMatrix, 0.92f, 0.96f, 1.0f, 1f, 0.78f, 2f)
+                    }
+                    null -> {
+                        drawMesh(meshes.lootCoin, modelMatrix, 1f, 0.86f, 0.25f, 1f, 0.80f, 2f)
+                    }
                 }
             }
 
@@ -1289,6 +1871,116 @@ class GameRenderer(
                     Matrix.scaleM(modelMatrix, 0, 0.32f, 0.32f, 0.32f)
                     drawMesh(meshes.unitSphere, modelMatrix, p.colorR, p.colorG, p.colorB, 1f, 0.95f, 0f)
                 }
+            }
+
+            // Ghosted translucent pass for ANY obstacle (trees, rocks, shrubs, buildings, monuments, crystals, village props, portals) blocking camera -> hero sightline
+            val hasOccludingNature = occlOakProps.isNotEmpty() || occlPineProps.isNotEmpty() ||
+                occlBirchProps.isNotEmpty() || occlMapleProps.isNotEmpty() ||
+                occlBushProps.isNotEmpty() || occlRockProps.isNotEmpty() ||
+                occlFernProps.isNotEmpty() || occlReedProps.isNotEmpty()
+            val hasOccludingTextured = occlPalmProps.isNotEmpty()
+            val hasOccludingGlb = occlVillageGlbProps.isNotEmpty() || occlPortals.isNotEmpty()
+            if (occlUntextured.isNotEmpty() || hasOccludingNature || hasOccludingTextured || hasOccludingGlb) {
+                GLES20.glDepthMask(false)
+                if (occlUntextured.isNotEmpty()) {
+                    for ((prop, occAlpha) in occlUntextured) {
+                        val aMesh = kotlin.math.sqrt(occAlpha.coerceIn(0.24f, 0.95f))
+                        when (prop.kind) {
+                            PropKind.OAK_TREE -> drawUntexturedProp(prop, meshes.oakTree, 0f, 0f, aMesh)
+                            PropKind.PINE_TREE -> drawUntexturedProp(prop, meshes.pineTree, 0f, 0f, aMesh)
+                            PropKind.PALM_TREE -> drawUntexturedProp(prop, meshes.palmTrunk, 0f, 0f, aMesh)
+                            PropKind.ROCK -> drawUntexturedProp(prop, meshes.rock, 0f, 1f, aMesh)
+                            PropKind.COTTAGE -> drawUntexturedProp(prop, meshes.cottage, 0f, 0f, aMesh)
+                            PropKind.MONUMENT -> {
+                                drawUntexturedProp(prop, meshes.monument, 0.22f, 2f, aMesh)
+                                Matrix.setIdentityM(childMatrix, 0)
+                                Matrix.translateM(childMatrix, 0, prop.x, prop.y + 0.94f, prop.z)
+                                Matrix.rotateM(childMatrix, 0, time * 26f, 0f, 1f, 0f)
+                                Matrix.scaleM(childMatrix, 0, 2.35f, 1f, 2.35f)
+                                drawMesh(meshes.auraRuneRing, childMatrix, 0.45f, 0.94f, 1.0f, 0.65f * aMesh, 0.85f, 0f)
+                            }
+                            PropKind.LAMP_POST -> drawUntexturedProp(prop, meshes.lampPost, 0.16f, 0f, aMesh)
+                            PropKind.CRYSTAL -> drawUntexturedProp(prop, meshes.crystalShard, 0.72f, 2f, aMesh)
+                            PropKind.VOLCANIC_ARCH -> drawUntexturedProp(prop, meshes.volcanicArch, 0.10f, 0f, aMesh)
+                            else -> Unit
+                        }
+                    }
+                }
+                if (hasOccludingNature) {
+                    GLES20.glDisable(GLES20.GL_CULL_FACE)
+                    for ((prop, a) in occlOakProps) pickNatureMesh(oakNatureMeshes, prop)?.let { drawNatureMesh(it, prop, a) }
+                    for ((prop, a) in occlBirchProps) pickNatureMesh(birchNatureMeshes, prop)?.let { drawNatureMesh(it, prop, a) }
+                    for ((prop, a) in occlPineProps) pickNatureMesh(spruceNatureMeshes, prop)?.let { drawNatureMesh(it, prop, a) }
+                    for ((prop, a) in occlMapleProps) pickNatureMesh(sakuraNatureMeshes, prop)?.let {
+                        if (isVolcanic) drawNatureMesh(it, prop, a, 1.18f, 0.68f, 0.50f)
+                        else drawNatureMesh(it, prop, a)
+                    }
+                    for ((prop, a) in occlBushProps) pickNatureMesh(shrubNatureMeshes, prop)?.let { drawNatureMesh(it, prop, a) }
+                    val rockSet = if (isVolcanic) volcanicRockMeshes else meadowRockMeshes
+                    for ((prop, a) in occlRockProps) {
+                        val mesh = pickNatureMesh(rockSet, prop)
+                        if (mesh != null) {
+                            if (isVolcanic) drawNatureMesh(mesh, prop, a, 0.92f, 0.72f, 0.66f)
+                            else drawNatureMesh(mesh, prop, a)
+                        } else {
+                            drawUntexturedProp(prop, meshes.rock, 0f, 1f, kotlin.math.sqrt(a.coerceIn(0.24f, 0.95f)))
+                        }
+                    }
+                    fernNatureMesh[0]?.let { fm -> for ((prop, a) in occlFernProps) drawNatureMesh(fm, prop, a) }
+                    reedNatureMesh[0]?.let { rm -> for ((prop, a) in occlReedProps) drawNatureMesh(rm, prop, a) }
+                    GLES20.glEnable(GLES20.GL_CULL_FACE)
+                }
+                if (hasOccludingTextured) {
+                    texturedShader.use()
+                    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                    GLES20.glUniform1i(texUTexture, 0)
+                    GLES20.glUniform1f(texUTime, time)
+                    GLES20.glUniform3fv(texUSunDir, 1, atm.sunDir, 0)
+                    GLES20.glUniform3fv(texUSunCol, 1, atm.sunCol, 0)
+                    GLES20.glUniform3fv(texUSkyAmb, 1, atm.skyAmb, 0)
+                    GLES20.glUniform3fv(texUGroundAmb, 1, atm.groundAmb, 0)
+                    GLES20.glUniform3fv(texUFogColor, 1, atm.horizon, 0)
+                    GLES20.glUniform1f(texUFogDensity, atm.fogDensity)
+                    GLES20.glUniform3fv(texUCameraPos, 1, camPos, 0)
+
+                    for ((prop, a) in occlPalmProps) {
+                        GLES20.glUniform1f(texUAlpha, a)
+                        val singleList = listOf(prop)
+                        GLES20.glEnable(GLES20.GL_CULL_FACE)
+                        GLES20.glUniform1f(texUWind, 0f)
+                        drawTexturedBatch(palmTrunkTex, singleList, meshes.palmTrunkTextured)
+
+                        GLES20.glDisable(GLES20.GL_CULL_FACE)
+                        GLES20.glUniform1f(texUWind, 0.14f)
+                        drawTexturedBatch(palmLeavesTex, singleList, meshes.palmCrown, 0.54f, 4.25f, 0f)
+                    }
+
+                    GLES20.glUniform1f(texUAlpha, 1.0f)
+                    GLES20.glEnable(GLES20.GL_CULL_FACE)
+                    activateWorldShader(atm, camPos, time)
+                }
+                if (occlVillageGlbProps.isNotEmpty()) {
+                    for ((prop, a) in occlVillageGlbProps) {
+                        val model = villagePropModels[prop.kind] ?: continue
+                        val glow = if (prop.kind == PropKind.PROP_CAMPFIRE || prop.kind == PropKind.PROP_COOKING_SPIT) {
+                            0.18f + sin(time * 9f + prop.x) * 0.08f
+                        } else 0f
+                        Matrix.setIdentityM(modelMatrix, 0)
+                        Matrix.translateM(modelMatrix, 0, prop.x, prop.y, prop.z)
+                        Matrix.rotateM(modelMatrix, 0, prop.yaw, 0f, 1f, 0f)
+                        Matrix.scaleM(modelMatrix, 0, prop.scale, prop.scale, prop.scale)
+                        drawStaticGlb(model, modelMatrix, atm, camPos, 1f, 1f, 1f, glow, 0f, a, true)
+                    }
+                    activateWorldShader(atm, camPos, time)
+                }
+                if (occlPortals.isNotEmpty()) {
+                    for ((portal, a) in occlPortals) {
+                        val py = TerrainMath.getHeight(zone, portal.x, portal.z)
+                        drawSinglePortal(portal, py, portalModel, atm, camPos, time, a)
+                    }
+                    activateWorldShader(atm, camPos, time)
+                }
+                GLES20.glDepthMask(true)
             }
 
             // Ambient drifting fantasy motes / fireflies / embers / falling snow
@@ -1343,11 +2035,8 @@ class GameRenderer(
             GLES20.glDepthMask(true)
         }
 
-        hudEmitAccum += dt
-        if (hudEmitAccum >= 0.05f) {
-            hudEmitAccum = 0f
-            emitHudSnapshot()
-        }
+        hudEmitAccum = 0f
+        emitHudSnapshot()
     }
 
     private fun activateWorldShader(atm: ZoneAtmosphere, camPos: FloatArray, time: Float) {
@@ -1360,6 +2049,7 @@ class GameRenderer(
         GLES20.glUniform1f(uFogDensity, atm.fogDensity)
         GLES20.glUniform3fv(uCameraPos, 1, camPos, 0)
         GLES20.glUniform1f(uTime, time)
+        GLES20.glUniform1f(uCutawayRadius, 0f)
     }
 
     private fun drawOutline(mesh: Mesh, model: FloatArray, thickness: Float) {
@@ -1872,6 +2562,7 @@ class GameRenderer(
         GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
         GLES20.glUniform1f(glbUHitFlash, flash)
         GLES20.glUniform3f(glbUClassTint, 1f, 1f, 1f)
+        GLES20.glUniform1f(glbUAlpha, 1f)
         if (glbUBones >= 0) {
             GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, wolfBoneMatricesFlat, 0)
         }
@@ -2294,6 +2985,288 @@ class GameRenderer(
         GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
         GLES20.glUniform1f(glbUHitFlash, flash)
         GLES20.glUniform3f(glbUClassTint, 1f, 1f, 1f)
+        GLES20.glUniform1f(glbUAlpha, 1f)
+        if (glbUBones >= 0) {
+            GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, npcBoneMatricesFlat, 0)
+        }
+        model.draw(glbAPos, glbANormal, glbAUv, glbASkinWeights, glbUHasTex, glbUBaseColor, glbUTexture)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        activateWorldShader(atm, camPos, time)
+    }
+
+    /**
+     * Renders ice_monster.glb with GPU Linear Blend Skinning tailored to its sculpted asymmetric
+     * icy stance (restArmZ = 0f so the raised right ice-crystal arm and lowered left claw animate
+     * naturally without twisting inward).
+     */
+    private fun drawGlbIceMonster(
+        model: GlbModel,
+        m: MonsterEntity,
+        my: Float,
+        sc: Float,
+        flash: Float,
+        atm: ZoneAtmosphere,
+        camPos: FloatArray,
+        time: Float
+    ) {
+        val isDead = !m.alive
+        val isAtk = m.attackAnim > 0.02f
+        val isHit = m.hitAnim > 0.02f
+        val isScream = m.screamAnim > 0.02f
+        val isMoving = m.isMoving
+
+        val phase = if (isMoving) m.runTime * 7.2f else time * 2.1f + m.uid
+        val breath = sin(phase)
+
+        var liftY = 0f
+        var lungeFwd = 0f
+        var deathTiltZ = 0f
+        var hipsPitch = 0f
+        var spinePitch = 0f
+        var spineYaw = 0f
+        var headPitch = 0f
+        var headYaw = 0f
+        var rArmX = 0f; var rArmY = 0f; var rArmZ = 0f
+        var rForeX = 0f; var rForeY = 0f; var rForeZ = 0f
+        var lArmX = 0f; var lArmY = 0f; var lArmZ = 0f
+        var lForeX = 0f; var lForeY = 0f; var lForeZ = 0f
+        var rUpX = 0f; var rLegX = 3f
+        var lUpX = 0f; var lLegX = 3f
+
+        when {
+            isDead -> {
+                val p = (1f - m.deathAnim).coerceIn(0f, 1f)
+                val ease = p * p
+                deathTiltZ = ease * 88f
+                liftY = -ease * 0.45f
+                spinePitch = 16f * ease
+                headPitch = 18f * ease
+                rArmZ = 22f * ease
+                lArmZ = -18f * ease
+            }
+            isAtk -> {
+                val p = (1f - m.attackAnim).coerceIn(0f, 1f)
+                if (m.attackClipName == "overhead_slam") {
+                    when {
+                        p < 0.48f -> {
+                            val u = 1f - (1f - p / 0.48f) * (1f - p / 0.48f)
+                            spinePitch = -20f * u
+                            headPitch = -16f * u
+                            rArmZ = -48f * u
+                            rArmX = -16f * u
+                            rForeX = -14f * u
+                            lArmZ = 42f * u
+                            lArmX = -26f * u
+                            rUpX = -10f * u; lUpX = 12f * u
+                            liftY = 0.16f * u
+                        }
+                        p < 0.60f -> {
+                            val shake = sin(time * 48f) * 3.5f
+                            spinePitch = -20f + shake
+                            headPitch = -16f
+                            rArmZ = -48f + shake
+                            rArmX = -16f
+                            rForeX = -14f
+                            lArmZ = 42f - shake
+                            lArmX = -26f
+                            liftY = 0.16f
+                        }
+                        p < 0.74f -> {
+                            val t = (p - 0.60f) / 0.14f
+                            val snap = t * t * t
+                            spinePitch = -20f + 54f * snap
+                            headPitch = -16f + 34f * snap
+                            rArmZ = -48f + 98f * snap
+                            rArmX = -16f + 54f * snap
+                            rForeX = -14f + 22f * snap
+                            lArmZ = 42f - 58f * snap
+                            lArmX = -26f - 28f * snap
+                            lungeFwd = 0.72f * snap
+                            liftY = 0.16f * (1f - snap)
+                            rUpX = -16f * snap; rLegX = 22f * snap
+                        }
+                        else -> {
+                            val rec = (p - 0.74f) / 0.26f
+                            val e = 1f - (1f - rec) * (1f - rec)
+                            spinePitch = 34f * (1f - e)
+                            headPitch = 18f * (1f - e)
+                            rArmZ = 50f * (1f - e)
+                            rArmX = 38f * (1f - e)
+                            rForeX = 8f * (1f - e)
+                            lArmZ = -16f * (1f - e)
+                            lArmX = -54f * (1f - e)
+                            lungeFwd = 0.72f * (1f - e)
+                            rUpX = -16f * (1f - e); rLegX = 22f * (1f - e)
+                        }
+                    }
+                } else {
+                    val swing = sin(p * Math.PI).toFloat()
+                    val useRight = (m.attackIndex % 2) == 0
+                    spineYaw = (if (useRight) 30f else -30f) * swing
+                    spinePitch = 16f * swing
+                    headYaw = -spineYaw * 0.5f
+                    lungeFwd = swing * 0.56f
+                    if (useRight) {
+                        rArmZ = 42f * swing
+                        rArmX = 34f * swing
+                        rArmY = 38f * swing
+                        rForeX = 18f * swing
+                        lArmX = 16f * swing
+                    } else {
+                        lArmX = -58f * swing
+                        lArmZ = -22f * swing
+                        lArmY = -36f * swing
+                        lForeX = -28f * swing
+                        rArmX = -14f * swing
+                    }
+                    rUpX = -14f * swing; lUpX = 14f * swing
+                }
+            }
+            isScream -> {
+                val p = (1f - m.screamAnim).coerceIn(0f, 1f)
+                val roar = sin(p * Math.PI).toFloat()
+                spinePitch = -18f * roar
+                headPitch = -22f * roar
+                rArmZ = -34f * roar
+                lArmZ = 38f * roar
+                lArmX = -18f * roar
+            }
+            isHit -> {
+                val p = (1f - m.hitAnim).coerceIn(0f, 1f)
+                val recoil = sin(p * Math.PI).toFloat()
+                spinePitch = -16f * recoil
+                headPitch = -18f * recoil
+                lungeFwd = -0.32f * recoil
+                rArmZ = -14f * recoil
+                lArmZ = 14f * recoil
+            }
+            isMoving -> {
+                val s = sin(phase)
+                val stomp = kotlin.math.abs(s)
+                liftY = stomp * 0.12f
+                hipsPitch = 5f
+                spinePitch = 10f + stomp * 3f
+                spineYaw = -s * 8f
+                headPitch = -6f
+                headYaw = s * 5f
+
+                rUpX = -s * 34f
+                rLegX = kotlin.math.max(0f, s) * 30f + 5f
+                lUpX = s * 34f
+                lLegX = kotlin.math.max(0f, -s) * 30f + 5f
+
+                rArmX = s * 16f
+                rArmZ = s * 8f
+                rForeX = -8f
+                lArmX = -s * 24f
+                lArmZ = -s * 6f
+                lForeX = -10f - kotlin.math.max(0f, s) * 14f
+            }
+            else -> {
+                spinePitch = 2f + breath * 2.5f
+                headYaw = sin(time * 0.7f + m.uid) * 11f
+                headPitch = breath * 2.2f
+                rArmZ = breath * 3.0f
+                lArmZ = -breath * 3.0f
+                rArmX = breath * 2.0f
+                lArmX = -breath * 2.0f
+            }
+        }
+
+        fun setBoneEuler(b: Int, rx: Float, ry: Float, rz: Float) {
+            val off = b * 16
+            Matrix.setIdentityM(npcBoneRot, off)
+            if (ry != 0f) Matrix.rotateM(npcBoneRot, off, ry, 0f, 1f, 0f)
+            if (rx != 0f) Matrix.rotateM(npcBoneRot, off, rx, 1f, 0f, 0f)
+            if (rz != 0f) Matrix.rotateM(npcBoneRot, off, rz, 0f, 0f, 1f)
+        }
+
+        fun setChildEuler(b: Int, parent: Int, rx: Float, ry: Float, rz: Float) {
+            Matrix.setIdentityM(npcLocalRot, 0)
+            if (ry != 0f) Matrix.rotateM(npcLocalRot, 0, ry, 0f, 1f, 0f)
+            if (rx != 0f) Matrix.rotateM(npcLocalRot, 0, rx, 1f, 0f, 0f)
+            if (rz != 0f) Matrix.rotateM(npcLocalRot, 0, rz, 0f, 0f, 1f)
+            Matrix.multiplyMM(npcBoneRot, b * 16, npcBoneRot, parent * 16, npcLocalRot, 0)
+        }
+
+        setBoneEuler(HeroAnimator.BONE_HIPS, hipsPitch, 0f, 0f)
+        setChildEuler(HeroAnimator.BONE_SPINE, HeroAnimator.BONE_HIPS, spinePitch, spineYaw, 0f)
+        setChildEuler(HeroAnimator.BONE_HEAD, HeroAnimator.BONE_SPINE, headPitch, headYaw, 0f)
+        setChildEuler(HeroAnimator.BONE_R_ARM, HeroAnimator.BONE_SPINE, rArmX, rArmY, rArmZ)
+        setChildEuler(HeroAnimator.BONE_R_FOREARM, HeroAnimator.BONE_R_ARM, rForeX, rForeY, rForeZ)
+        setChildEuler(HeroAnimator.BONE_L_ARM, HeroAnimator.BONE_SPINE, lArmX, lArmY, lArmZ)
+        setChildEuler(HeroAnimator.BONE_L_FOREARM, HeroAnimator.BONE_L_ARM, lForeX, lForeY, lForeZ)
+        setChildEuler(HeroAnimator.BONE_R_UPLEG, HeroAnimator.BONE_HIPS, rUpX, 0f, 0f)
+        setChildEuler(HeroAnimator.BONE_R_LEG, HeroAnimator.BONE_R_UPLEG, rLegX, 0f, 0f)
+        setChildEuler(HeroAnimator.BONE_L_UPLEG, HeroAnimator.BONE_HIPS, lUpX, 0f, 0f)
+        setChildEuler(HeroAnimator.BONE_L_LEG, HeroAnimator.BONE_L_UPLEG, lLegX, 0f, 0f)
+
+        val rest = model.bonePivots
+        npcPivots[0][0] = rest[0][0]
+        npcPivots[0][1] = rest[0][1] + (if (!isDead) breath * 0.02f else 0f)
+        npcPivots[0][2] = rest[0][2]
+
+        for (b in 1..HeroAnimator.BONE_L_LEG) {
+            val p = when (b) {
+                HeroAnimator.BONE_SPINE, HeroAnimator.BONE_R_UPLEG, HeroAnimator.BONE_L_UPLEG -> HeroAnimator.BONE_HIPS
+                HeroAnimator.BONE_HEAD, HeroAnimator.BONE_R_ARM, HeroAnimator.BONE_L_ARM -> HeroAnimator.BONE_SPINE
+                HeroAnimator.BONE_R_FOREARM -> HeroAnimator.BONE_R_ARM
+                HeroAnimator.BONE_L_FOREARM -> HeroAnimator.BONE_L_ARM
+                HeroAnimator.BONE_R_LEG -> HeroAnimator.BONE_R_UPLEG
+                else -> HeroAnimator.BONE_L_UPLEG
+            }
+            rotVec3(
+                npcBoneRot, p * 16,
+                rest[b][0] - rest[p][0],
+                rest[b][1] - rest[p][1],
+                rest[b][2] - rest[p][2],
+                monsterTmpVec
+            )
+            npcPivots[b][0] = npcPivots[p][0] + monsterTmpVec[0]
+            npcPivots[b][1] = npcPivots[p][1] + monsterTmpVec[1]
+            npcPivots[b][2] = npcPivots[p][2] + monsterTmpVec[2]
+        }
+
+        for (b in 0..HeroAnimator.BONE_L_LEG) {
+            val off = b * 16
+            val pr = rest[b]
+            val pp = npcPivots[b]
+            val r00 = npcBoneRot[off]; val r01 = npcBoneRot[off + 4]; val r02 = npcBoneRot[off + 8]
+            val r10 = npcBoneRot[off + 1]; val r11 = npcBoneRot[off + 5]; val r12 = npcBoneRot[off + 9]
+            val r20 = npcBoneRot[off + 2]; val r21 = npcBoneRot[off + 6]; val r22 = npcBoneRot[off + 10]
+            System.arraycopy(npcBoneRot, off, npcBoneMatricesFlat, off, 16)
+            npcBoneMatricesFlat[off + 12] = pp[0] - (r00 * pr[0] + r01 * pr[1] + r02 * pr[2])
+            npcBoneMatricesFlat[off + 13] = pp[1] - (r10 * pr[0] + r11 * pr[1] + r12 * pr[2])
+            npcBoneMatricesFlat[off + 14] = pp[2] - (r20 * pr[0] + r21 * pr[1] + r22 * pr[2])
+            npcBoneMatricesFlat[off + 15] = 1f
+        }
+
+        val yawRad = Math.toRadians(m.yaw.toDouble())
+        val lx = sin(yawRad).toFloat() * lungeFwd
+        val lz = cos(yawRad).toFloat() * lungeFwd
+        val finalScale = sc * 0.94f
+
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, m.x + lx, my + liftY, m.z + lz)
+        Matrix.rotateM(modelMatrix, 0, m.yaw, 0f, 1f, 0f)
+        if (deathTiltZ > 0.1f) Matrix.rotateM(modelMatrix, 0, deathTiltZ, 0f, 0f, 1f)
+        Matrix.scaleM(modelMatrix, 0, finalScale, finalScale, finalScale)
+
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        glbShader.use()
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(glbUMvp, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(glbUModel, 1, false, modelMatrix, 0)
+        GLES20.glUniform3fv(glbUSunDir, 1, atm.sunDir, 0)
+        GLES20.glUniform3fv(glbUSunCol, 1, atm.sunCol, 0)
+        GLES20.glUniform3fv(glbUSkyAmb, 1, atm.skyAmb, 0)
+        GLES20.glUniform3fv(glbUGroundAmb, 1, atm.groundAmb, 0)
+        GLES20.glUniform3fv(glbUFogColor, 1, atm.horizon, 0)
+        GLES20.glUniform1f(glbUFogDensity, atm.fogDensity)
+        GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
+        GLES20.glUniform1f(glbUHitFlash, flash)
+        GLES20.glUniform3f(glbUClassTint, 1f, 1f, 1f)
+        GLES20.glUniform1f(glbUAlpha, 1f)
         if (glbUBones >= 0) {
             GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, npcBoneMatricesFlat, 0)
         }
@@ -2481,6 +3454,7 @@ class GameRenderer(
         } else {
             GLES20.glUniform3f(glbUClassTint, 1.00f, 0.95f, 0.90f)
         }
+        GLES20.glUniform1f(glbUAlpha, 1f)
         if (glbUBones >= 0) {
             GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, npcBoneMatricesFlat, 0)
         }
@@ -2490,8 +3464,8 @@ class GameRenderer(
     }
 
     /**
-     * Renders the Infernal Magma Hound (magma_hound.glb) guarding the Dragon's Lair with its
-     * real artist-authored 13-bone Idle & Walk animations plus pulsing lava glow & lunge choreography!
+     * Renders the animated Mushroom Monster (mushroom_monster.glb) with its
+     * 7-bone Idle & Walk animations plus combat lunge choreography.
      */
     private fun drawGlbMushroom(
         shroomGlb: GlbModel,
@@ -2581,9 +3555,8 @@ class GameRenderer(
         if (pitchX != 0f) Matrix.rotateM(modelMatrix, 0, pitchX, 1f, 0f, 0f)
         if (deathTiltZ > 0.1f) Matrix.rotateM(modelMatrix, 0, deathTiltZ, 0f, 0f, 1f)
         Matrix.scaleM(modelMatrix, 0, xzScale, yScale, xzScale)
-        // Raw GLB is Z-up with face at -Y and feet at Z = 0.15; Rx(-90) maps +Z -> +Y up and -Y -> +Z forward
-        Matrix.rotateM(modelMatrix, 0, -90f, 1f, 0f, 0f)
-        Matrix.translateM(modelMatrix, 0, 0f, 0f, -0.15f)
+        // GlbModel already bakes Sketchfab_model's -90 X rotation, so vertices are Y-up (+Z forward) with feet at Y = 0.152
+        Matrix.translateM(modelMatrix, 0, 0f, -0.152f, 0f)
 
         glbShader.use()
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
@@ -2598,6 +3571,7 @@ class GameRenderer(
         GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
         GLES20.glUniform1f(glbUHitFlash, flash)
         GLES20.glUniform3f(glbUClassTint, 1f, 1f, 1f)
+        GLES20.glUniform1f(glbUAlpha, 1f)
         if (glbUBones >= 0) {
             GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, animator.boneMatricesFlat, 0)
         }
@@ -2733,6 +3707,7 @@ class GameRenderer(
         GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
         GLES20.glUniform1f(glbUHitFlash, flash)
         GLES20.glUniform3f(glbUClassTint, lavaPulse * 1.08f, lavaPulse * 0.94f, lavaPulse * 0.86f)
+        GLES20.glUniform1f(glbUAlpha, 1f)
         if (glbUBones >= 0) {
             GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, animator.boneMatricesFlat, 0)
         }
@@ -2871,6 +3846,7 @@ class GameRenderer(
         GLES20.glUniform1f(glbUHitFlash, flash)
         // Subtle warm crimson-gold lift to fit the Crimson Dragon boss while preserving baked textures
         GLES20.glUniform3f(glbUClassTint, 1.06f, 0.96f, 0.92f)
+        GLES20.glUniform1f(glbUAlpha, 1f)
         if (glbUBones >= 0) {
             GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, animator.boneMatricesFlat, 0)
         }
@@ -3082,6 +4058,7 @@ class GameRenderer(
         hitFlash: Float,
         isDead: Boolean,
         weaponPlus: Int,
+        equippedWeaponId: String,
         heroLevel: Int,
         classTint: FloatArray,
         isMounted: Boolean = false
@@ -3125,6 +4102,7 @@ class GameRenderer(
         GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
         GLES20.glUniform1f(glbUHitFlash, hitFlash)
         GLES20.glUniform3f(glbUClassTint, classTint[0], classTint[1], classTint[2])
+        GLES20.glUniform1f(glbUAlpha, 1f)
         if (glbUBones >= 0) {
             System.arraycopy(animator.boneMatricesFlat, 0, heroBonesFlat, 0, HeroAnimator.BONE_COUNT * 16)
             GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, heroBonesFlat, 0)
@@ -3144,36 +4122,46 @@ class GameRenderer(
         Matrix.multiplyMM(socketTempMatrix, 0, modelMatrix, 0, animator.rightHandSocketMatrix, 0)
         System.arraycopy(socketTempMatrix, 0, childMatrix, 0, 16)
         Matrix.rotateM(childMatrix, 0, 90f, 1f, 0f, 0f)
-        when (heroClass) {
-            HeroClass.FIGHTER -> {
-                val swordGlb = medievalSwordModel
-                if (swordGlb != null) {
-                    drawStaticGlb(
-                        swordGlb, childMatrix, atm, camPos,
-                        if (weaponPlus >= 6) 1.0f else wr,
-                        if (weaponPlus >= 6) 0.85f else wg,
-                        if (weaponPlus >= 6) 0.35f else wb,
-                        (weaponPlus * 0.08f).coerceIn(0f, 0.45f)
-                    )
-                } else {
-                    Matrix.scaleM(childMatrix, 0, 0.50f, 0.50f, 0.50f)
-                    drawMesh(meshes.swordMesh, childMatrix, wr, wg, wb, 1f, glow, 2f)
-                    drawOutline(meshes.swordMesh, childMatrix, 0.022f)
+        val tenebraGlb = if (equippedWeaponId == "wpn_tenebra") tenebraSwordModel else null
+        if (tenebraGlb != null) {
+            drawStaticGlb(
+                tenebraGlb, childMatrix, atm, camPos,
+                1f, 1f, 1f,
+                (0.14f + weaponPlus * 0.05f).coerceIn(0.14f, 0.45f)
+            )
+            activateWorldShader(atm, camPos, time)
+        } else {
+            when (heroClass) {
+                HeroClass.FIGHTER -> {
+                    val swordGlb = medievalSwordModel
+                    if (swordGlb != null) {
+                        drawStaticGlb(
+                            swordGlb, childMatrix, atm, camPos,
+                            if (weaponPlus >= 6) 1.0f else wr,
+                            if (weaponPlus >= 6) 0.85f else wg,
+                            if (weaponPlus >= 6) 0.35f else wb,
+                            (weaponPlus * 0.08f).coerceIn(0f, 0.45f)
+                        )
+                    } else {
+                        Matrix.scaleM(childMatrix, 0, 0.50f, 0.50f, 0.50f)
+                        drawMesh(meshes.swordMesh, childMatrix, wr, wg, wb, 1f, glow, 2f)
+                        drawOutline(meshes.swordMesh, childMatrix, 0.022f)
+                    }
+                    activateWorldShader(atm, camPos, time)
                 }
-                activateWorldShader(atm, camPos, time)
-            }
-            HeroClass.HUNTER -> {
-                Matrix.scaleM(childMatrix, 0, 0.66f, 0.66f, 0.66f)
-                drawMesh(meshes.bowMesh, childMatrix, wr, wg, wb, 1f, glow, 2f)
-                drawOutline(meshes.bowMesh, childMatrix, 0.018f)
-                activateWorldShader(atm, camPos, time)
-            }
-            HeroClass.CLERIC -> {
-                Matrix.scaleM(childMatrix, 0, 0.70f, 0.70f, 0.70f)
-                drawMesh(meshes.staffMesh, childMatrix, 1f, 1f, 1f, 1f, 0.08f, 2f)
-                drawOutline(meshes.staffMesh, childMatrix, 0.016f)
-                activateWorldShader(atm, camPos, time)
-                drawMesh(meshes.staffOrb, childMatrix, 0.4f, 0.96f, 1f, 1f, 0.88f + glow * 0.12f, 2f)
+                HeroClass.HUNTER -> {
+                    Matrix.scaleM(childMatrix, 0, 0.66f, 0.66f, 0.66f)
+                    drawMesh(meshes.bowMesh, childMatrix, wr, wg, wb, 1f, glow, 2f)
+                    drawOutline(meshes.bowMesh, childMatrix, 0.018f)
+                    activateWorldShader(atm, camPos, time)
+                }
+                HeroClass.CLERIC -> {
+                    Matrix.scaleM(childMatrix, 0, 0.70f, 0.70f, 0.70f)
+                    drawMesh(meshes.staffMesh, childMatrix, 1f, 1f, 1f, 1f, 0.08f, 2f)
+                    drawOutline(meshes.staffMesh, childMatrix, 0.016f)
+                    activateWorldShader(atm, camPos, time)
+                    drawMesh(meshes.staffOrb, childMatrix, 0.4f, 0.96f, 1f, 1f, 0.88f + glow * 0.12f, 2f)
+                }
             }
         }
 
@@ -3208,7 +4196,11 @@ class GameRenderer(
             Matrix.rotateM(childMatrix, 0, 12f, 1f, 0f, 0f)
             val sScale = 0.92f + slashArcProgress.coerceIn(0f, 1f) * 0.25f
             Matrix.scaleM(childMatrix, 0, sScale, 1f, sScale)
-            drawMesh(meshes.slashArcMesh, childMatrix, 1.0f, 0.86f, 0.36f, arcFade, 0.98f, 0f)
+            if (equippedWeaponId == "wpn_tenebra") {
+                drawMesh(meshes.slashArcMesh, childMatrix, 0.58f, 0.72f, 1.0f, arcFade, 1.0f, 0f)
+            } else {
+                drawMesh(meshes.slashArcMesh, childMatrix, 1.0f, 0.86f, 0.36f, arcFade, 0.98f, 0f)
+            }
             GLES20.glDepthMask(true)
             GLES20.glEnable(GLES20.GL_CULL_FACE)
         }
@@ -3240,9 +4232,16 @@ class GameRenderer(
         tintG: Float,
         tintB: Float,
         enhanceGlow: Float,
-        hitFlash: Float = 0f
+        hitFlash: Float = 0f,
+        alpha: Float = 1f,
+        cullBack: Boolean = false
     ) {
-        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        if (cullBack) {
+            GLES20.glEnable(GLES20.GL_CULL_FACE)
+            GLES20.glCullFace(GLES20.GL_BACK)
+        } else {
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
+        }
         glbShader.use()
         Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, matrix, 0)
         GLES20.glUniformMatrix4fv(glbUMvp, 1, false, mvpMatrix, 0)
@@ -3258,11 +4257,537 @@ class GameRenderer(
         // Subtle warm golden lift as weapon enhancement increases without tinting red
         val boost = 1f + enhanceGlow * 0.45f
         GLES20.glUniform3f(glbUClassTint, tintR * boost, tintG * boost, tintB * boost)
+        GLES20.glUniform1f(glbUAlpha, alpha)
         if (glbUBones >= 0) {
             GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, identityBonesFlat, 0)
         }
         model.draw(glbAPos, glbANormal, glbAUv, glbASkinWeights, glbUHasTex, glbUBaseColor, glbUTexture)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
+    }
+
+    /**
+     * Renders the modular Avramania Castle & Siege courtyard fortress for [ZoneId.EMERALD_CASTLE]
+     * with exact 1:1 metre offsets scaled by 1.45x, open gate archway with raised portcullis,
+     * 4 corner round towers, central North Keep tower, courtyard stair, hanging banners,
+     * flickering braziers, and smooth sightline cutaway transparency behind walls/towers.
+     */
+    private fun drawEmeraldCastle(
+        atm: ZoneAtmosphere,
+        camPos: FloatArray,
+        time: Float,
+        heroX: Float,
+        cutawayFocusY: Float,
+        heroZ: Float,
+        preview: Boolean
+    ) {
+        val s = 1.45f
+        glbShader.use()
+        GLES20.glUniform3fv(glbUSunDir, 1, atm.sunDir, 0)
+        GLES20.glUniform3fv(glbUSunCol, 1, atm.sunCol, 0)
+        GLES20.glUniform3fv(glbUSkyAmb, 1, atm.skyAmb, 0)
+        GLES20.glUniform3fv(glbUGroundAmb, 1, atm.groundAmb, 0)
+        GLES20.glUniform3fv(glbUFogColor, 1, atm.horizon, 0)
+        GLES20.glUniform1f(glbUFogDensity, atm.fogDensity)
+        GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
+        GLES20.glUniform1f(glbUHitFlash, 0f)
+        GLES20.glUniform1f(glbUAlpha, 1f)
+        if (!preview) {
+            GLES20.glUniform3f(glbUCutawayFocus, heroX, cutawayFocusY, heroZ)
+            GLES20.glUniform1f(glbUCutawayRadius, 2.65f)
+        } else {
+            GLES20.glUniform1f(glbUCutawayRadius, 0f)
+        }
+        if (glbUBones >= 0) {
+            GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, identityBonesFlat, 0)
+        }
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+
+        fun drawPiece(key: String, cx: Float, cy: Float, cz: Float, yawDeg: Float, glowBoost: Float = 1f) {
+            val model = castleModels[key] ?: return
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, cx * s, cy * s, cz * s)
+            if (yawDeg != 0f) Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.scaleM(modelMatrix, 0, s, s, s)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES20.glUniformMatrix4fv(glbUMvp, 1, false, mvpMatrix, 0)
+            GLES20.glUniformMatrix4fv(glbUModel, 1, false, modelMatrix, 0)
+            GLES20.glUniform3f(glbUClassTint, glowBoost, glowBoost, glowBoost)
+            model.draw(glbAPos, glbANormal, glbAUv, glbASkinWeights, glbUHasTex, glbUBaseColor, glbUTexture)
+        }
+
+        // South wall (z = +10, yaw = 0°) with open gatehouse centered at x = 0
+        drawPiece("curtain", -8f, 0f, 10f, 0f)
+        drawPiece("slit", -6f, 0f, 10f, 0f)
+        drawPiece("curtain", -4f, 0f, 10f, 0f)
+        drawPiece("gate", -2f, 0f, 10f, 0f)
+        drawPiece("portcullis", 0f, 2.25f, 10f, 0f)
+        drawPiece("curtain", 2f, 0f, 10f, 0f)
+        drawPiece("slit", 4f, 0f, 10f, 0f)
+        drawPiece("curtain", 6f, 0f, 10f, 0f)
+        // Courtyard stairs hugging inner South wall
+        drawPiece("stair", -8f, 0f, 10f, 0f)
+
+        // North wall (z = -10, yaw = 180°)
+        val northBays = intArrayOf(-6, -4, -2, 0, 2, 4, 6, 8)
+        for (i in northBays.indices) {
+            drawPiece(if (i % 2 == 1) "slit" else "curtain", northBays[i].toFloat(), 0f, -10f, 180f)
+        }
+
+        // East wall (x = +10, yaw = +90°)
+        val eastBays = intArrayOf(-6, -4, -2, 0, 2, 4, 6, 8)
+        for (i in eastBays.indices) {
+            drawPiece(if (i % 2 == 1) "slit" else "curtain", 10f, 0f, eastBays[i].toFloat(), 90f)
+        }
+
+        // West wall (x = -10, yaw = -90°)
+        val westBays = intArrayOf(-8, -6, -4, -2, 0, 2, 4, 6)
+        for (i in westBays.indices) {
+            drawPiece(if (i % 2 == 1) "slit" else "curtain", -10f, 0f, westBays[i].toFloat(), -90f)
+        }
+
+        // 4 Corner Round Towers
+        val corners = arrayOf(
+            -10f to -10f,
+             10f to -10f,
+            -10f to  10f,
+             10f to  10f
+        )
+        for ((tx, tz) in corners) {
+            drawPiece("tower_base", tx, 0f, tz, 0f)
+            drawPiece("tower_mid", tx, 2.4f, tz, 0f)
+            drawPiece("tower_mid", tx, 4.8f, tz, 0f)
+            drawPiece("tower_top", tx, 7.2f, tz, 0f)
+            drawPiece("tower_roof", tx, 9.2f, tz, 0f)
+        }
+
+        // Central North Keep Tower (door section has height 4.80 -> top at y = 7.2)
+        drawPiece("tower_base", 0f, 0f, -10.5f, 0f)
+        drawPiece("tower_door", 0f, 2.4f, -10.5f, 0f)
+        drawPiece("tower_top", 0f, 7.2f, -10.5f, 0f)
+        drawPiece("tower_roof", 0f, 9.2f, -10.5f, 0f)
+
+        // Hanging Banners (local geometry hangs downward from y = 0)
+        drawPiece("banner", -1.45f, 5.8f, 10.48f, 0f)
+        drawPiece("banner", 1.45f, 5.8f, 10.48f, 0f)
+        drawPiece("banner", -3.5f, 4.4f, -8.35f, 0f)
+        drawPiece("banner", 3.5f, 4.4f, -8.35f, 0f)
+        drawPiece("banner", -8.35f, 4.4f, 0f, 90f)
+        drawPiece("banner", 8.35f, 4.4f, 0f, -90f)
+
+        // Lit Braziers
+        val braziers = arrayOf(
+            -2.7f to 11.4f,
+             2.7f to 11.4f,
+            -2.4f to  7.2f,
+             2.4f to  7.2f,
+            -5.5f to -4.5f,
+             5.5f to -4.5f,
+            -5.5f to  2.8f,
+             5.5f to  2.8f
+        )
+        for ((bx, bz) in braziers) {
+            val flicker = 1f + (0.24f + sin(time * 9f + bx) * 0.10f) * 0.45f
+            drawPiece("brazier", bx, 0f, bz, 0f, flicker)
+        }
+
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glUniform1f(glbUCutawayRadius, 0f)
+        activateWorldShader(atm, camPos, time)
+
+        // Warm flickering flame cores inside each brazier bowl
+        for ((bx, bz) in braziers) {
+            val pulse = 0.85f + 0.18f * sin(time * 11f + bx * 1.7f + bz)
+            val fw = 0.24f * s * pulse
+            val fh = 0.34f * s * (0.9f + 0.2f * cos(time * 13f + bx))
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, bx * s, 1.18f * s + fh * 0.32f, bz * s)
+            Matrix.scaleM(modelMatrix, 0, fw, fh, fw)
+            drawMesh(meshes.unitSphere, modelMatrix, 1.0f, 0.62f, 0.16f, 0.92f, 0.95f, 0f)
+        }
+    }
+
+    /**
+     * Renders the modular Avramania Dungeon & Ruins underground hall for [ZoneId.ROMINA_DUNGEON]
+     * scaled 1.65x: tiled stone floor, perimeter walls with rhythmic torches & flickering flames,
+     * vaulted North crown arches, iron prison cells with ajar doors, central colonnade pillars,
+     * treasure chests, rubble, skulls, cobwebs, and smooth sightline cutaway transparency.
+     */
+    private fun drawRominaDungeon(
+        currentFloor: Int,
+        atm: ZoneAtmosphere,
+        camPos: FloatArray,
+        time: Float,
+        heroX: Float,
+        cutawayFocusY: Float,
+        heroZ: Float,
+        preview: Boolean
+    ) {
+        val s = RominaDungeonLayout.SCALE
+        val minDrawFloor = (currentFloor - 1).coerceAtLeast(1)
+        val maxDrawFloor = (currentFloor + 1).coerceAtMost(7)
+
+        glbShader.use()
+        GLES20.glUniform3fv(glbUSunDir, 1, atm.sunDir, 0)
+        GLES20.glUniform3fv(glbUSunCol, 1, atm.sunCol, 0)
+        GLES20.glUniform3fv(glbUSkyAmb, 1, atm.skyAmb, 0)
+        GLES20.glUniform3fv(glbUGroundAmb, 1, atm.groundAmb, 0)
+        GLES20.glUniform3fv(glbUFogColor, 1, atm.horizon, 0)
+        GLES20.glUniform1f(glbUFogDensity, atm.fogDensity)
+        GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
+        GLES20.glUniform1f(glbUHitFlash, 0f)
+        GLES20.glUniform1f(glbUAlpha, 1f)
+        if (glbUBones >= 0) {
+            GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, identityBonesFlat, 0)
+        }
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+
+        fun drawPiece(key: String, cx: Float, cy: Float, cz: Float, yawDeg: Float, glowBoost: Float = 1f) {
+            val model = dungeonModels[key] ?: return
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, cx * s, cy * s, cz * s)
+            if (yawDeg != 0f) Matrix.rotateM(modelMatrix, 0, yawDeg, 0f, 1f, 0f)
+            Matrix.scaleM(modelMatrix, 0, s, s, s)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+            GLES20.glUniformMatrix4fv(glbUMvp, 1, false, mvpMatrix, 0)
+            GLES20.glUniformMatrix4fv(glbUModel, 1, false, modelMatrix, 0)
+            GLES20.glUniform3f(glbUClassTint, glowBoost, glowBoost, glowBoost)
+            model.draw(glbAPos, glbANormal, glbAUv, glbASkinWeights, glbUHasTex, glbUBaseColor, glbUTexture)
+        }
+
+        val torchGlowCoords = ArrayList<FloatArray>(48)
+        fun drawWallTorch(bx: Float, bz: Float, yawDeg: Float, baseY: Float) {
+            drawPiece("wall_torch", bx, baseY, bz, yawDeg)
+            val rad = Math.toRadians(yawDeg.toDouble())
+            val cosR = cos(rad).toFloat()
+            val sinR = sin(rad).toFloat()
+            val lx = 1.0f
+            val lz = 0.33f
+            val wx = bx + lx * cosR + lz * sinR
+            val wz = bz - lx * sinR + lz * cosR
+            val flicker = 1.25f + 0.22f * sin(time * 10f + wx * 1.3f + wz)
+            drawPiece("flame", wx, baseY + 1.56f, wz, yawDeg, flicker)
+            torchGlowCoords.add(floatArrayOf(wx, baseY + 1.72f, wz))
+        }
+
+        // 1. Opaque stone floor tiles for nearby floors + seamless connecting staircases
+        GLES20.glUniform1f(glbUCutawayRadius, 0f)
+        for (floorNum in minDrawFloor..maxDrawFloor) {
+            val f = RominaDungeonLayout.floorSpec(floorNum)
+            var gx = f.xMinUnit
+            while (gx < f.xMaxUnit - 0.1f) {
+                var gz = f.zNearUnit
+                while (gz > f.zFarUnit + 0.1f) {
+                    drawPiece("floor", gx, f.baseYUnit, gz, 0f)
+                    gz -= 2f
+                }
+                gx += 2f
+            }
+        }
+        for (st in RominaDungeonLayout.stairs) {
+            if (st.fromFloor in minDrawFloor..maxDrawFloor || st.toFloor in minDrawFloor..maxDrawFloor) {
+                // Single physical staircase used both to climb UP and walk back DOWN
+                drawPiece("stair", st.x0Unit, st.baseYUnit, st.zNearUnit, 0f)
+            }
+        }
+
+        // 2. Smooth sightline cutaway dithering for walls, arches, pillars & props
+        if (!preview) {
+            GLES20.glUniform3f(glbUCutawayFocus, heroX, cutawayFocusY, heroZ)
+            GLES20.glUniform1f(glbUCutawayRadius, 2.65f)
+        }
+
+        for (floorNum in minDrawFloor..maxDrawFloor) {
+            val f = RominaDungeonLayout.floorSpec(floorNum)
+            val y = f.baseYUnit
+            val zNear = f.zNearUnit
+            val zFar = f.zFarUnit
+
+            // North wall (z = zFar, yaw = 0°) with open arch to UP stair
+            var bx = f.xMinUnit
+            while (bx < f.xMaxUnit - 0.1f) {
+                val isUpArch = f.upStairX0Unit != null && kotlin.math.abs(bx - f.upStairX0Unit) < 0.1f
+                val isTorchBay = !isUpArch && ((bx - f.xMinUnit).toInt() % 4 == 0)
+                when {
+                    isUpArch -> drawPiece("arch", bx, y, zFar, 0f)
+                    isTorchBay -> drawWallTorch(bx, zFar, 0f, y)
+                    else -> drawPiece("wall", bx, y, zFar, 0f)
+                }
+                bx += 2f
+            }
+
+            // South wall (z = zNear, yaw = 180°) with open arch to DOWN stair (same staircase!)
+            bx = f.xMinUnit
+            while (bx < f.xMaxUnit - 0.1f) {
+                val isDownArch = f.downStairX0Unit != null && kotlin.math.abs(bx - f.downStairX0Unit) < 0.1f
+                val isTorchBay = !isDownArch && ((bx - f.xMinUnit).toInt() % 4 == 2)
+                when {
+                    isDownArch -> drawPiece("arch", bx + 2f, y, zNear, 180f)
+                    isTorchBay -> drawWallTorch(bx + 2f, zNear, 180f, y)
+                    else -> drawPiece("wall", bx + 2f, y, zNear, 180f)
+                }
+                bx += 2f
+            }
+
+            // West wall (x = xMin, yaw = +90°)
+            var bz = zNear
+            while (bz > zFar + 0.1f) {
+                if ((zNear - bz).toInt() % 4 == 2) drawWallTorch(f.xMinUnit, bz, 90f, y)
+                else drawPiece("wall", f.xMinUnit, y, bz, 90f)
+                bz -= 2f
+            }
+
+            // East wall (x = xMax, yaw = -90°)
+            bz = zNear
+            while (bz > zFar + 0.1f) {
+                if ((zNear - bz).toInt() % 4 == 2) drawWallTorch(f.xMaxUnit, bz - 2f, -90f, y)
+                else drawPiece("wall", f.xMaxUnit, y, bz - 2f, -90f)
+                bz -= 2f
+            }
+
+            // Corner trim blocks
+            drawPiece("corner", f.xMinUnit, y, zFar, 0f)
+            drawPiece("corner", f.xMaxUnit, y, zFar, -90f)
+            drawPiece("corner", f.xMinUnit, y, zNear, 90f)
+            drawPiece("corner", f.xMaxUnit, y, zNear, 180f)
+
+            // 3. Per-floor interior architecture (exact match with RominaDungeonLayout collision!)
+            val midZ = zNear - 4f
+            when (floorNum) {
+                1 -> {
+                    drawPiece("pillar", -3f, y, midZ, 0f)
+                    drawPiece("pillar", 3f, y, midZ, 0f)
+                    drawPiece("chest", -5.0f, y, zFar + 0.9f, 35f)
+                    drawPiece("rubble", -5.2f, y, zNear - 0.9f, 25f)
+                    drawPiece("skull", -4.4f, y, zFar + 1.4f, 30f)
+                }
+                2 -> {
+                    drawPiece("pillar", -2.5f, y, midZ, 0f)
+                    drawPiece("pillar", 2.5f, y, midZ, 0f)
+                    drawPiece("chest", 5.0f, y, zFar + 0.9f, -35f)
+                    drawPiece("rubble", 5.0f, y, zNear - 1.0f, 120f)
+                    drawPiece("skull", 4.2f, y, zFar + 1.4f, -40f)
+                }
+                3 -> {
+                    for (px in floatArrayOf(-3.2f, 3.2f)) {
+                        drawPiece("pillar", px, y, zNear - 2.6f, 0f)
+                        drawPiece("pillar", px, y, zNear - 5.6f, 0f)
+                    }
+                    drawPiece("chest", -5.0f, y, zFar + 0.9f, 35f)
+                    drawPiece("bars", -5.8f, y, midZ, 90f)
+                    drawPiece("bars", 5.8f, y, midZ, -90f)
+                    drawPiece("skull", -4.4f, y, zFar + 1.4f, 22f)
+                }
+                4 -> {
+                    // Checkpoint Hall (with Merchant NPC)
+                    drawPiece("pillar", -3f, y, midZ, 0f)
+                    drawPiece("pillar", 3f, y, midZ, 0f)
+                    drawPiece("rubble", 5.2f, y, zFar + 1.0f, 95f)
+                }
+                5 -> {
+                    // Vault of Treasures: twin side chests & central pillars
+                    drawPiece("pillar", -2.5f, y, midZ, 0f)
+                    drawPiece("pillar", 2.5f, y, midZ, 0f)
+                    for (cz in floatArrayOf(zNear - 2.5f, zNear - 5.5f)) {
+                        drawPiece("chest", -5.0f, y, cz, 90f)
+                        drawPiece("chest", 5.0f, y, cz, -90f)
+                    }
+                }
+                6 -> {
+                    // Sanctum Gauntlet leading to Boss Sanctum
+                    for (pz in floatArrayOf(zNear - 2.6f, zNear - 5.4f)) {
+                        drawPiece("pillar", -2.6f, y, pz, 0f)
+                        drawPiece("pillar", 2.6f, y, pz, 0f)
+                    }
+                    drawPiece("rubble", -5.0f, y, zFar + 1.0f, 45f)
+                    drawPiece("rubble", 5.0f, y, zFar + 1.0f, -45f)
+                }
+                7 -> {
+                    // Grand Boss Sanctum: wide open arena with 6 royal chests along outer walls
+                    for (cz in floatArrayOf(zNear - 3.0f, zNear - 6.0f, zNear - 9.0f)) {
+                        drawPiece("chest", -6.9f, y, cz, 90f)
+                        drawPiece("chest", 6.9f, y, cz, -90f)
+                    }
+                }
+            }
+
+            drawPiece("web", f.xMinUnit + 0.15f, y + 2.38f, zFar + 0.15f, -90f)
+            drawPiece("web", f.xMaxUnit - 0.15f, y + 2.38f, zFar + 0.15f, 0f)
+        }
+
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glUniform1f(glbUCutawayRadius, 0f)
+        activateWorldShader(atm, camPos, time)
+
+        // Glowing embers around wall torch flames (crimson-amber on Floor 7 Boss Sanctum)
+        val emberG = if (currentFloor == 7) 0.36f else 0.64f
+        val emberB = if (currentFloor == 7) 0.22f else 0.18f
+        for (tc in torchGlowCoords) {
+            val pulse = 0.85f + 0.20f * sin(time * 12f + tc[0] * 1.9f + tc[2])
+            val r = 0.14f * s * pulse
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, tc[0] * s, tc[1] * s, tc[2] * s)
+            Matrix.scaleM(modelMatrix, 0, r, r * 1.35f, r)
+            drawMesh(meshes.unitSphere, modelMatrix, 1.0f, emberG, emberB, 0.78f, 0.96f, 0f)
+        }
+
+        // Dramatic crimson boss arena ring painted on Floor 7 center
+        if (7 in minDrawFloor..maxDrawFloor) {
+            val f7 = RominaDungeonLayout.floorSpec(7)
+            val pulse = 0.55f + 0.25f * sin(time * 2.4f)
+            Matrix.setIdentityM(modelMatrix, 0)
+            Matrix.translateM(modelMatrix, 0, 0f, f7.baseYM + 0.12f, f7.centerZM - 1.2f)
+            Matrix.scaleM(modelMatrix, 0, 5.4f, 1.0f, 5.4f)
+            drawMesh(meshes.auraRuneRing, modelMatrix, 1.0f, 0.22f, 0.24f, pulse, 0.92f, 0f)
+        }
+    }
+
+    /**
+     * Renders Vulkaros the Emberforged Juggernaut with FULL 11-bone GPU Linear Blend Skinning
+     * driven by the Mixamo zombie/mutant mocap clips (idle, run, scream, hit, death, attack,
+     * punch, mutant_punch / overhead_slam) from monster_anims.bin, auto-grounded feet, and a
+     * pulsing molten magma glow.
+     */
+    private fun drawGlbVulkaros(
+        model: GlbModel,
+        animator: MonsterAnimator?,
+        m: MonsterEntity,
+        my: Float,
+        sc: Float,
+        flash: Float,
+        atm: ZoneAtmosphere,
+        camPos: FloatArray,
+        time: Float
+    ) {
+        val isDead = !m.alive
+        val isAtk = m.attackAnim > 0.02f
+        val isScream = m.screamAnim > 0.02f
+        val isHit = m.hitAnim > 0.02f
+
+        var lungeFwd = 0f
+        if (isAtk) {
+            val p = (1f - m.attackAnim).coerceIn(0f, 1f)
+            lungeFwd = when (m.attackClipName) {
+                "overhead_slam" -> when {
+                    p < 0.56f -> -0.14f * (p / 0.56f)
+                    p < 0.74f -> -0.14f + 0.78f * ((p - 0.56f) / 0.18f)
+                    else -> 0.64f * (1f - (p - 0.74f) / 0.26f)
+                }
+                else -> sin(p * Math.PI).toFloat() * 0.48f
+            }
+        } else if (isHit) {
+            lungeFwd = -sin(m.hitAnim * Math.PI.toFloat()) * 0.22f
+        }
+
+        val yawRad = Math.toRadians(m.yaw.toDouble())
+        val dx = (sin(yawRad) * lungeFwd).toFloat()
+        val dz = (cos(yawRad) * lungeFwd).toFloat()
+
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, m.x + dx, my, m.z + dz)
+        Matrix.rotateM(modelMatrix, 0, m.yaw, 0f, 1f, 0f)
+        Matrix.scaleM(modelMatrix, 0, sc, sc, sc)
+
+        val magmaPulse = 0.18f + 0.12f * sin(time * 3.4f + m.uid) +
+            (if (isAtk) 0.28f else 0f) + (if (isScream) 0.22f else 0f)
+        val boost = 1f + magmaPulse * 0.45f
+
+        if (animator == null) {
+            drawStaticGlb(
+                model = model,
+                matrix = modelMatrix,
+                atm = atm,
+                camPos = camPos,
+                tintR = 1.06f,
+                tintG = 0.98f,
+                tintB = 0.94f,
+                enhanceGlow = magmaPulse,
+                hitFlash = flash * 0.65f
+            )
+            activateWorldShader(atm, camPos, time)
+            return
+        }
+
+        val hipDy = sampleMonsterClip(animator, m)
+        val rest = model.bonePivots
+
+        npcPivots[MonsterAnimator.BONE_HIPS][0] = rest[0][0]
+        npcPivots[MonsterAnimator.BONE_HIPS][1] = rest[0][1] + hipDy * 0.72f
+        npcPivots[MonsterAnimator.BONE_HIPS][2] = rest[0][2]
+
+        for (b in 1 until MonsterAnimator.BONE_COUNT) {
+            val p = when (b) {
+                MonsterAnimator.BONE_SPINE, MonsterAnimator.BONE_R_UPLEG, MonsterAnimator.BONE_L_UPLEG -> MonsterAnimator.BONE_HIPS
+                MonsterAnimator.BONE_HEAD, MonsterAnimator.BONE_R_ARM, MonsterAnimator.BONE_L_ARM -> MonsterAnimator.BONE_SPINE
+                MonsterAnimator.BONE_R_FOREARM -> MonsterAnimator.BONE_R_ARM
+                MonsterAnimator.BONE_L_FOREARM -> MonsterAnimator.BONE_L_ARM
+                MonsterAnimator.BONE_R_LEG -> MonsterAnimator.BONE_R_UPLEG
+                else -> MonsterAnimator.BONE_L_UPLEG
+            }
+            rotVec3(
+                monsterRotMats, p * 16,
+                rest[b][0] - rest[p][0],
+                rest[b][1] - rest[p][1],
+                rest[b][2] - rest[p][2],
+                monsterTmpVec
+            )
+            npcPivots[b][0] = npcPivots[p][0] + monsterTmpVec[0]
+            npcPivots[b][1] = npcPivots[p][1] + monsterTmpVec[1]
+            npcPivots[b][2] = npcPivots[p][2] + monsterTmpVec[2]
+        }
+
+        // Auto-ground lowest foot so Vulkaros never floats or sinks across zombie mocap clips
+        if (!isDead) {
+            rotVec3(monsterRotMats, MonsterAnimator.BONE_R_LEG * 16, 0f, -rest[MonsterAnimator.BONE_R_LEG][1], 0f, monsterTmpVec)
+            val rFootY = npcPivots[MonsterAnimator.BONE_R_LEG][1] + monsterTmpVec[1]
+            rotVec3(monsterRotMats, MonsterAnimator.BONE_L_LEG * 16, 0f, -rest[MonsterAnimator.BONE_L_LEG][1], 0f, monsterTmpVec)
+            val lFootY = npcPivots[MonsterAnimator.BONE_L_LEG][1] + monsterTmpVec[1]
+            val groundShift = (-kotlin.math.min(rFootY, lFootY)).coerceIn(-0.42f, 0.42f)
+            for (b in 0 until MonsterAnimator.BONE_COUNT) {
+                npcPivots[b][1] += groundShift
+            }
+        } else {
+            val p = (1f - m.deathAnim).coerceIn(0f, 1f)
+            val groundSink = -0.10f * p * p
+            for (b in 0 until MonsterAnimator.BONE_COUNT) {
+                npcPivots[b][1] += groundSink
+            }
+        }
+
+        for (b in 0 until MonsterAnimator.BONE_COUNT) {
+            val off = b * 16
+            val pr = rest[b]
+            val pp = npcPivots[b]
+            val r00 = monsterRotMats[off]; val r01 = monsterRotMats[off + 4]; val r02 = monsterRotMats[off + 8]
+            val r10 = monsterRotMats[off + 1]; val r11 = monsterRotMats[off + 5]; val r12 = monsterRotMats[off + 9]
+            val r20 = monsterRotMats[off + 2]; val r21 = monsterRotMats[off + 6]; val r22 = monsterRotMats[off + 10]
+            System.arraycopy(monsterRotMats, off, npcBoneMatricesFlat, off, 16)
+            npcBoneMatricesFlat[off + 12] = pp[0] - (r00 * pr[0] + r01 * pr[1] + r02 * pr[2])
+            npcBoneMatricesFlat[off + 13] = pp[1] - (r10 * pr[0] + r11 * pr[1] + r12 * pr[2])
+            npcBoneMatricesFlat[off + 14] = pp[2] - (r20 * pr[0] + r21 * pr[1] + r22 * pr[2])
+            npcBoneMatricesFlat[off + 15] = 1f
+        }
+
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        glbShader.use()
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(glbUMvp, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(glbUModel, 1, false, modelMatrix, 0)
+        GLES20.glUniform3fv(glbUSunDir, 1, atm.sunDir, 0)
+        GLES20.glUniform3fv(glbUSunCol, 1, atm.sunCol, 0)
+        GLES20.glUniform3fv(glbUSkyAmb, 1, atm.skyAmb, 0)
+        GLES20.glUniform3fv(glbUGroundAmb, 1, atm.groundAmb, 0)
+        GLES20.glUniform3fv(glbUFogColor, 1, atm.horizon, 0)
+        GLES20.glUniform1f(glbUFogDensity, atm.fogDensity)
+        GLES20.glUniform3fv(glbUCameraPos, 1, camPos, 0)
+        GLES20.glUniform1f(glbUHitFlash, flash * 0.65f)
+        GLES20.glUniform3f(glbUClassTint, 1.06f * boost, 0.98f * boost, 0.94f * boost)
+        GLES20.glUniform1f(glbUAlpha, 1f)
+        if (glbUBones >= 0) {
+            GLES20.glUniformMatrix4fv(glbUBones, GlbModel.MAX_SHADER_BONES, false, npcBoneMatricesFlat, 0)
+        }
+        model.draw(glbAPos, glbANormal, glbAUv, glbASkinWeights, glbUHasTex, glbUBaseColor, glbUTexture)
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        activateWorldShader(atm, camPos, time)
     }
 
     private fun drawCharacter(
@@ -3390,12 +4915,263 @@ class GameRenderer(
         }
     }
 
-    private fun drawUntexturedProp(prop: ZoneProp, mesh: Mesh, em: Float, detail: Float) {
+    private fun drawSinglePortal(
+        portal: com.example.game.PortalDef,
+        py: Float,
+        portalModel: GlbModel?,
+        atm: ZoneAtmosphere,
+        camPos: FloatArray,
+        time: Float,
+        alpha: Float
+    ) {
+        val faceYaw = when {
+            portal.id == "p_to_snow" -> 65f
+            portal.id == "p_f_to_castle" -> -55f
+            portal.id == "p_to_dungeon" -> 180f
+            portal.z < 0 -> 0f
+            else -> 180f
+        }
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, portal.x, py, portal.z)
+        Matrix.rotateM(modelMatrix, 0, faceYaw, 0f, 1f, 0f)
+        if (portalModel != null) {
+            drawStaticGlb(portalModel, modelMatrix, atm, camPos, 1f, 1f, 1f, 0.08f, 0f, alpha, alpha < 0.99f)
+        } else {
+            drawMesh(meshes.portalArch, modelMatrix, 1f, 1f, 1f, kotlin.math.sqrt(alpha), 0.12f, 2f)
+        }
+
+        val ringR: Float
+        val ringG: Float
+        val ringB: Float
+        when {
+            portal.id == "p_d_to_romina" -> { ringR = 0.22f; ringG = 0.96f; ringB = 0.72f }
+            portal.targetZone == ZoneId.EMERALD_CASTLE -> { ringR = 0.18f; ringG = 0.96f; ringB = 0.56f }
+            portal.targetZone.isRominaDungeon -> { ringR = 0.72f; ringG = 0.36f; ringB = 1.0f }
+            portal.targetZone == ZoneId.EMBER_CANYON -> { ringR = 1.0f; ringG = 0.48f; ringB = 0.18f }
+            portal.targetZone == ZoneId.VOLCANO_ISLAND -> { ringR = 1.0f; ringG = 0.28f; ringB = 0.10f }
+            portal.targetZone == ZoneId.SNOW_VILLAGE -> { ringR = 0.45f; ringG = 0.86f; ringB = 1.0f }
+            portal.targetZone == ZoneId.WINTER_VILLAGE -> { ringR = 0.36f; ringG = 0.74f; ringB = 1.0f }
+            else -> { ringR = 0.28f; ringG = 1.0f; ringB = 0.86f }
+        }
+
+        if (portalSwirlTex != 0) {
+            val pulse = 0.5f + 0.5f * sin(time * 3.1f + portal.x)
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
+            GLES20.glDepthMask(false)
+            portalSwirlShader.use()
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, portalSwirlTex)
+            GLES20.glUniform1i(psUTexture, 0)
+            GLES20.glUniform3f(psUColor, ringR, ringG, ringB)
+            GLES20.glUniform1f(psUPulse, pulse)
+            GLES20.glEnableVertexAttribArray(psAPos)
+            GLES20.glEnableVertexAttribArray(psAUv)
+            portalQuadBuf.position(0)
+            GLES20.glVertexAttribPointer(psAPos, 3, GLES20.GL_FLOAT, false, 20, portalQuadBuf)
+            portalQuadBuf.position(3)
+            GLES20.glVertexAttribPointer(psAUv, 2, GLES20.GL_FLOAT, false, 20, portalQuadBuf)
+
+            Matrix.setIdentityM(childMatrix, 0)
+            Matrix.translateM(childMatrix, 0, portal.x, py, portal.z)
+            Matrix.rotateM(childMatrix, 0, faceYaw, 0f, 1f, 0f)
+            Matrix.translateM(childMatrix, 0, 0f, 2.535f, -0.03f)
+            Matrix.rotateM(childMatrix, 0, time * 52f, 0f, 0f, 1f)
+            val s1 = 1.06f + pulse * 0.03f
+            Matrix.scaleM(childMatrix, 0, s1, s1, 1f)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, childMatrix, 0)
+            GLES20.glUniformMatrix4fv(psUMvp, 1, false, mvpMatrix, 0)
+            GLES20.glUniform1f(psUAlpha, 0.92f * alpha)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+            Matrix.setIdentityM(childMatrix, 0)
+            Matrix.translateM(childMatrix, 0, portal.x, py, portal.z)
+            Matrix.rotateM(childMatrix, 0, faceYaw, 0f, 1f, 0f)
+            Matrix.translateM(childMatrix, 0, 0f, 2.535f, -0.015f)
+            Matrix.rotateM(childMatrix, 0, -time * 78f, 0f, 0f, 1f)
+            val s2 = 0.88f + (1f - pulse) * 0.06f
+            Matrix.scaleM(childMatrix, 0, s2, s2, 1f)
+            Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, childMatrix, 0)
+            GLES20.glUniformMatrix4fv(psUMvp, 1, false, mvpMatrix, 0)
+            GLES20.glUniform1f(psUAlpha, 0.58f * alpha)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6)
+
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDisableVertexAttribArray(psAPos)
+            GLES20.glDisableVertexAttribArray(psAUv)
+            if (alpha >= 0.99f) GLES20.glDepthMask(true)
+            GLES20.glEnable(GLES20.GL_CULL_FACE)
+            activateWorldShader(atm, camPos, time)
+        } else {
+            activateWorldShader(atm, camPos, time)
+            Matrix.translateM(modelMatrix, 0, 0f, 2.535f, 0f)
+            Matrix.rotateM(modelMatrix, 0, time * 60f, 0f, 0f, 1f)
+            Matrix.translateM(modelMatrix, 0, 0f, -2.535f, 0f)
+            drawMesh(
+                meshes.portalRing, modelMatrix,
+                ringR, ringG, ringB,
+                0.95f * kotlin.math.sqrt(alpha), 0.90f, 2f
+            )
+        }
+    }
+
+    private fun computeObstacleAlpha(
+        ox: Float,
+        oy: Float,
+        oz: Float,
+        blockRadius: Float,
+        minOffsetY: Float,
+        maxOffsetY: Float,
+        camPos: FloatArray,
+        heroX: Float,
+        focusY: Float,
+        heroZ: Float,
+        preview: Boolean
+    ): Float {
+        if (preview) return 1f
+        val rx = heroX - camPos[0]
+        val ry = focusY - camPos[1]
+        val rz = heroZ - camPos[2]
+        val lenXZ2 = rx * rx + rz * rz
+        if (lenXZ2 < 0.25f) return 1f
+
+        val t = (((ox - camPos[0]) * rx + (oz - camPos[2]) * rz) / lenXZ2)
+        if (t <= 0.02f || t >= 0.97f) return 1f
+
+        val closestX = camPos[0] + rx * t
+        val closestY = camPos[1] + ry * t
+        val closestZ = camPos[2] + rz * t
+
+        val minY = oy + minOffsetY - 1.15f
+        val maxY = oy + maxOffsetY + 0.85f
+        if (closestY !in minY..maxY) return 1f
+
+        val dx = ox - closestX
+        val dz = oz - closestZ
+        val d2 = dx * dx + dz * dz
+        if (d2 >= blockRadius * blockRadius) return 1f
+
+        val u = (kotlin.math.sqrt(d2) / blockRadius).coerceIn(0f, 1f)
+        if (u <= 0.62f) return 0.26f
+        val s = ((u - 0.62f) / 0.38f).coerceIn(0f, 1f)
+        val smooth = s * s * (3f - 2f * s)
+        return 0.26f + smooth * (0.98f - 0.26f)
+    }
+
+    private fun portalOcclusionAlpha(
+        px: Float,
+        py: Float,
+        pz: Float,
+        camPos: FloatArray,
+        heroX: Float,
+        focusY: Float,
+        heroZ: Float,
+        preview: Boolean
+    ): Float = computeObstacleAlpha(px, py, pz, 3.55f, -0.4f, 6.7f, camPos, heroX, focusY, heroZ, preview)
+
+    private fun propOcclusionAlpha(
+        prop: ZoneProp,
+        camPos: FloatArray,
+        heroX: Float,
+        focusY: Float,
+        heroZ: Float,
+        preview: Boolean
+    ): Float {
+        if (preview) return 1f
+        val blockRadius: Float
+        val minOffsetY: Float
+        val maxOffsetY: Float
+        when (prop.kind) {
+            PropKind.OAK_TREE, PropKind.BIRCH_TREE, PropKind.MAPLE_TREE -> {
+                blockRadius = 2.85f * prop.scale; minOffsetY = -0.5f; maxOffsetY = 7.4f * prop.scale
+            }
+            PropKind.PINE_TREE -> {
+                blockRadius = 2.35f * prop.scale; minOffsetY = -0.5f; maxOffsetY = 7.8f * prop.scale
+            }
+            PropKind.PALM_TREE -> {
+                blockRadius = 2.60f * prop.scale; minOffsetY = -0.5f; maxOffsetY = 7.0f * prop.scale
+            }
+            PropKind.COTTAGE -> {
+                blockRadius = 3.85f * prop.scale; minOffsetY = -0.5f; maxOffsetY = 5.8f * prop.scale
+            }
+            PropKind.MONUMENT -> {
+                blockRadius = 4.25f * prop.scale; minOffsetY = -0.5f; maxOffsetY = 6.5f * prop.scale
+            }
+            PropKind.VOLCANIC_ARCH -> {
+                blockRadius = 3.70f * prop.scale; minOffsetY = -0.5f; maxOffsetY = 5.6f * prop.scale
+            }
+            PropKind.ROCK -> {
+                blockRadius = 1.65f * prop.scale; minOffsetY = -0.5f; maxOffsetY = 2.9f * prop.scale
+            }
+            PropKind.CRYSTAL -> {
+                blockRadius = 1.40f * prop.scale; minOffsetY = -0.4f; maxOffsetY = 3.6f * prop.scale
+            }
+            PropKind.LAMP_POST -> {
+                blockRadius = 0.95f * prop.scale; minOffsetY = -0.4f; maxOffsetY = 4.4f * prop.scale
+            }
+            PropKind.BUSH -> {
+                blockRadius = 1.35f * prop.scale; minOffsetY = -0.4f; maxOffsetY = 2.2f * prop.scale
+            }
+            PropKind.NATURE_REED, PropKind.NATURE_FERN -> {
+                blockRadius = 0.95f * prop.scale; minOffsetY = -0.3f; maxOffsetY = 1.5f * prop.scale
+            }
+            PropKind.PROP_FENCE_SNOW, PropKind.PROP_PICKET_SNOW, PropKind.PROP_TROUGH -> {
+                blockRadius = 1.45f * prop.scale; minOffsetY = -0.4f; maxOffsetY = 2.2f * prop.scale
+            }
+            PropKind.PROP_CRATE, PropKind.PROP_BARREL, PropKind.PROP_BARREL_DARK,
+            PropKind.PROP_CAMPFIRE, PropKind.PROP_COOKING_SPIT, PropKind.PROP_BUCKET,
+            PropKind.PROP_TUB, PropKind.PROP_STOOL, PropKind.PROP_SACK_OPEN,
+            PropKind.PROP_SACK_TIED, PropKind.PROP_FIREWOOD -> {
+                blockRadius = 1.05f * prop.scale; minOffsetY = -0.4f; maxOffsetY = 1.8f * prop.scale
+            }
+            PropKind.GRASS_TUFT, PropKind.FLOWER, PropKind.NATURE_HOSTA,
+            PropKind.NATURE_SUCCULENT, PropKind.NATURE_MUSHROOM, PropKind.NATURE_MUSHROOM_LAVENDER -> return 1f
+        }
+        return computeObstacleAlpha(prop.x, prop.y, prop.z, blockRadius, minOffsetY, maxOffsetY, camPos, heroX, focusY, heroZ, false)
+    }
+
+    private fun drawUntexturedProp(prop: ZoneProp, mesh: Mesh, em: Float, detail: Float, alpha: Float = 1f) {
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, prop.x, prop.y, prop.z)
         Matrix.rotateM(modelMatrix, 0, prop.yaw, 0f, 1f, 0f)
         Matrix.scaleM(modelMatrix, 0, prop.scale, prop.scale, prop.scale)
-        drawMesh(mesh, modelMatrix, 1f, 1f, 1f, 1f, em, detail)
+        drawMesh(mesh, modelMatrix, 1f, 1f, 1f, alpha, em, detail)
+    }
+
+    private fun releaseNatureArray(arr: Array<SnowVillageMesh?>) {
+        for (i in arr.indices) {
+            arr[i]?.release()
+            arr[i] = null
+        }
+    }
+
+    private fun pickNatureMesh(arr: Array<SnowVillageMesh?>, prop: ZoneProp): SnowVillageMesh? {
+        if (arr.isEmpty()) return null
+        val idx = kotlin.math.abs((prop.x * 73f + prop.z * 37f).toInt()) % arr.size
+        return arr[idx] ?: arr[0]
+    }
+
+    private fun drawNatureMesh(
+        mesh: SnowVillageMesh,
+        prop: ZoneProp,
+        alpha: Float = 1f,
+        tintR: Float = 1f,
+        tintG: Float = 1f,
+        tintB: Float = 1f,
+        emissive: Float = 0.08f
+    ) {
+        Matrix.setIdentityM(modelMatrix, 0)
+        Matrix.translateM(modelMatrix, 0, prop.x, prop.y, prop.z)
+        Matrix.rotateM(modelMatrix, 0, prop.yaw, 0f, 1f, 0f)
+        Matrix.scaleM(modelMatrix, 0, prop.scale, prop.scale, prop.scale)
+        Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+        GLES20.glUniformMatrix4fv(uMvp, 1, false, mvpMatrix, 0)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, modelMatrix, 0)
+        GLES20.glUniform4f(uTint, tintR, tintG, tintB, 1f)
+        GLES20.glUniform1f(uAlpha, alpha)
+        GLES20.glUniform1f(uEmissive, emissive)
+        GLES20.glUniform1f(uDetailMode, 0f)
+        mesh.draw(aPos, aNormal, aColor)
     }
 
     private fun drawTexturedBatch(
@@ -3487,12 +5263,44 @@ class GameRenderer(
                         }
                     }
                 }
+                if (zone == ZoneId.ROMINA_DUNGEON) {
+                    val curFloor = simulation.currentDungeonFloor
+                    for (st in RominaDungeonLayout.stairs) {
+                        if (st.fromFloor in (curFloor - 1)..(curFloor + 1)) {
+                            if (GameWorldSimulation.dist(simulation.heroX, simulation.heroZ, st.centerXM, st.zNearM) < 28f) {
+                                projectToScreen(st.centerXM, st.baseYM + 4.4f, st.zNearM)?.let { (sx, sy) ->
+                                    labels.add(
+                                        WorldLabel(
+                                            id = "stair_up_${st.fromFloor}",
+                                            text = if (st.toFloor == 7) "▲ قاعة الزعيم (ط7)" else "▲ الطابق ${st.toFloor}",
+                                            subText = null, screenX = sx, screenY = sy, hpFraction = null,
+                                            isBoss = st.toFloor == 7, isNpc = false, isSelected = false,
+                                            isPortal = false, isStair = true
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 for (m in simulation.monsters) {
                     if (!m.alive) continue
                     val d = GameWorldSimulation.dist(simulation.heroX, simulation.heroZ, m.x, m.z)
                     if (d < 24f || m.type.isBoss || m.uid == simulation.selectedMonsterUid) {
-                        val my = TerrainMath.getHeight(zone, m.x, m.z) +
-                            (if (m.type == MonsterType.DRAGON_BOSS) 3.7f * m.type.scale * 0.72f else 1.85f * m.type.scale)
+                        val bob = when (m.type) {
+                            MonsterType.IMP -> 0.28f + sin(m.animPhase) * 0.22f
+                            MonsterType.DRAGON_BOSS -> 0.18f + sin(m.animPhase * 0.8f) * 0.14f
+                            else -> 0f
+                        }
+                        val heightOffset = when (m.type) {
+                            MonsterType.DRAGON_BOSS -> 3.7f * m.type.scale * 0.72f
+                            MonsterType.TREANT -> 2.15f * m.type.scale
+                            MonsterType.VULKAROS -> 2.18f * m.type.scale
+                            MonsterType.ICE_MONSTER -> 2.05f * m.type.scale
+                            MonsterType.EMBER_KNIGHT -> 2.0f * m.type.scale
+                            else -> 1.85f * m.type.scale
+                        }
+                        val my = TerrainMath.getHeight(zone, m.x, m.z) + bob + heightOffset
                         projectToScreen(m.x, my, m.z)?.let { (sx, sy) ->
                             labels.add(
                                 WorldLabel(
@@ -3502,7 +5310,9 @@ class GameRenderer(
                                     hpFraction = m.hp.toFloat() / m.maxHp.toFloat(),
                                     isBoss = m.type.isBoss, isNpc = false,
                                     isSelected = m.uid == simulation.selectedMonsterUid,
-                                    isPortal = false, hasQuestMarker = m.type.id == simulation.activeQuestMonsterId
+                                    isPortal = false, hasQuestMarker = m.type.id == simulation.activeQuestMonsterId,
+                                    level = m.level,
+                                    levelDiffColorKind = GameCatalog.getLevelDiffColorKind(m.level, simulation.heroLevel)
                                 )
                             )
                         }
@@ -3532,10 +5342,13 @@ class GameRenderer(
                 heroYaw = simulation.heroYaw,
                 cameraYaw = simulation.cameraYaw,
                 currentZone = zone,
+                currentDungeonFloor = simulation.currentDungeonFloor,
                 targetName = selected?.type?.nameAr,
                 targetHpFraction = selected?.let { it.hp.toFloat() / it.maxHp.toFloat() } ?: 0f,
                 targetHpText = selected?.let { "${it.hp}/${it.maxHp}" } ?: "",
                 targetIsBoss = selected?.type?.isBoss ?: false,
+                targetLevel = selected?.level,
+                targetLevelDiffColorKind = selected?.let { GameCatalog.getLevelDiffColorKind(it.level, simulation.heroLevel) } ?: 0,
                 skillCooldowns = simulation.skillCooldowns.copyOf(),
                 skillMaxCooldowns = floatArrayOf(skills[0].cooldownSec, skills[1].cooldownSec, skills[2].cooldownSec),
                 nearbyNpcRole = simulation.nearbyNpc?.role,

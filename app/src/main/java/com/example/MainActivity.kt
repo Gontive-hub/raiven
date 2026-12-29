@@ -105,7 +105,8 @@ class MainActivity : ComponentActivity() {
                                         onBuyPotion = viewModel::buyPotion,
                                         onBuyShopItem = viewModel::buyShopItem,
                                         onEnhanceWeapon = viewModel::enhanceEquippedWeapon,
-                                        onTravelToZone = viewModel::travelToZone
+                                        onTravelToZone = viewModel::travelToZone,
+                                        currentDungeonFloor = hudSnapshot.currentDungeonFloor
                                     )
                                 }
                             }

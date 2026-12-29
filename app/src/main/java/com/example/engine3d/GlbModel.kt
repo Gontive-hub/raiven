@@ -81,7 +81,8 @@ class GlbModel(
             npcRigVariant: Int = 0,
             useEmbeddedSkinWeights: Boolean = false,
             preserveOrigin: Boolean = false,
-            maxTexDim: Int = 512
+            maxTexDim: Int = 512,
+            repeatTextures: Boolean = false
         ): GlbModel? {
             val bytes = try {
                 context.assets.open(assetPath).use { it.readBytes() }
@@ -134,7 +135,7 @@ class GlbModel(
                     val off = binOffset + bv.optInt("byteOffset", 0)
                     val len = bv.optInt("byteLength", 0)
                     if (off + len <= bytes.size) {
-                        glTextures[i] = uploadPngBytes(bytes, off, len, maxTexDim)
+                        glTextures[i] = uploadPngBytes(bytes, off, len, maxTexDim, repeatTextures)
                     }
                 }
             }
@@ -727,6 +728,36 @@ class GlbModel(
                         norm(0.000f, 2.150f, -0.050f),  // 11 Unused
                         norm(0.000f, 2.150f, -0.050f)   // 12 Unused
                     )
+                    5 -> arrayOf( // Ice Monster (sculpted biped with raised right ice-crystal arm, facing +Z)
+                        norm(0.038f, -0.015f, 0.075f),  // 0 Hips
+                        norm(0.032f, 0.060f, 0.065f),   // 1 Spine
+                        norm(0.000f, 0.185f, 0.085f),   // 2 Head
+                        norm(-0.105f, 0.155f, 0.030f),  // 3 RightArm (-X)
+                        norm(-0.165f, 0.215f, 0.025f),  // 4 RightForeArm (-X)
+                        norm(0.115f, 0.155f, 0.025f),   // 5 LeftArm (+X)
+                        norm(0.165f, 0.125f, -0.040f),  // 6 LeftForeArm (+X)
+                        norm(-0.035f, -0.030f, 0.075f), // 7 RightUpLeg (-X)
+                        norm(-0.042f, -0.155f, 0.078f), // 8 RightLeg (-X)
+                        norm(0.105f, -0.030f, 0.068f),  // 9 LeftUpLeg (+X)
+                        norm(0.115f, -0.155f, 0.070f),  // 10 LeftLeg (+X)
+                        norm(0.038f, -0.015f, 0.075f),  // 11 Unused
+                        norm(0.038f, -0.015f, 0.075f)   // 12 Unused
+                    )
+                    6 -> arrayOf( // Vulkaros the Emberforged Juggernaut (straightened +Z, 11-bone Mixamo zombie rig)
+                        norm(0.000f, 0.790f, 0.070f),   // 0 Hips
+                        norm(0.000f, 1.000f, 0.065f),   // 1 Spine
+                        norm(0.000f, 1.560f, 0.035f),   // 2 Head
+                        norm(-0.440f, 1.410f, -0.020f), // 3 RightArm (-X)
+                        norm(-0.560f, 1.015f, 0.000f),  // 4 RightForeArm (-X)
+                        norm(0.455f, 1.400f, -0.020f),  // 5 LeftArm (+X)
+                        norm(0.555f, 1.015f, 0.000f),   // 6 LeftForeArm (+X)
+                        norm(-0.195f, 0.740f, 0.065f),  // 7 RightUpLeg (-X)
+                        norm(-0.270f, 0.390f, 0.035f),  // 8 RightLeg (-X)
+                        norm(0.195f, 0.740f, 0.065f),   // 9 LeftUpLeg (+X)
+                        norm(0.250f, 0.390f, 0.030f),   // 10 LeftLeg (+X)
+                        norm(0.000f, 0.790f, 0.070f),   // 11 Unused
+                        norm(0.000f, 0.790f, 0.070f)    // 12 Unused
+                    )
                     else -> arrayOf( // Anime Boy Adventurer (Mixamo T-pose)
                         norm(0.0000f, 0.5521f, 0.0000f),   // 0 Hips
                         norm(0.0000f, 0.6582f, 0.0000f),   // 1 Spine
@@ -788,7 +819,7 @@ class GlbModel(
             )
         }
 
-        private fun uploadPngBytes(bytes: ByteArray, offset: Int, length: Int, maxDim: Int): Int {
+        private fun uploadPngBytes(bytes: ByteArray, offset: Int, length: Int, maxDim: Int, repeat: Boolean): Int {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, offset, length, bounds)
             var sampleSize = 1
@@ -814,11 +845,12 @@ class GlbModel(
             val ids = IntArray(1)
             GLES20.glGenTextures(1, ids, 0)
             val texId = ids[0]
+            val wrap = if (repeat) GLES20.GL_REPEAT else GLES20.GL_CLAMP_TO_EDGE
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, wrap)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, wrap)
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
             GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
             bmp.recycle()

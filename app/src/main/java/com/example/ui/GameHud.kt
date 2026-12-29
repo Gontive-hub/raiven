@@ -55,7 +55,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,16 +69,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -133,84 +140,151 @@ fun GameHudOverlay(
         val fullW = constraints.maxWidth.toFloat()
         val fullH = constraints.maxHeight.toFloat()
 
-        // 1. World-space projected monster/NPC/portal tags
-        snapshot.worldLabels.forEach { label ->
-            val px = (label.screenX * fullW).roundToInt()
-            val py = (label.screenY * fullH).roundToInt()
+        // 1 & 2. World-space projected labels and floating popups in LTR physical screen coordinates
+        // (prevents RTL Alignment.TopStart from shifting absoluteOffset relative to the right screen edge).
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Box(
-                modifier = Modifier
-                    .absoluteOffset { IntOffset(px - with(density) { 64.dp.roundToPx() }, py - with(density) { 26.dp.roundToPx() }) }
-                    .width(128.dp),
-                contentAlignment = Alignment.Center
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopStart
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (label.hasQuestMarker) {
-                        Text(
-                            text = if (label.isNpc) "!" else "★",
-                            color = SunGoldBright,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
+                snapshot.worldLabels.forEach { label ->
+                    key(label.id) {
+                        val px = (label.screenX * fullW).roundToInt()
+                        val py = (label.screenY * fullH).roundToInt()
+                        val isMonsterLabel = !label.isPortal && !label.isNpc && !label.isStair
+                        val levelTextColor = when (label.levelDiffColorKind) {
+                            3 -> Color(0xFFC62828) // Dark red: monster >= +10 levels
+                            2 -> Color(0xFFFDE047) // Yellow: monster +1..+9 levels
+                            1 -> Color(0xFF4ADE80) // Green: monster <= player level
+                            else -> if (label.isBoss) SunGoldBright else TextPrimary
+                        }
+                        val labelShadow = Shadow(
+                            color = Color(0xEE000000),
+                            offset = Offset(1.5f, 2f),
+                            blurRadius = 4f
                         )
-                    }
-                    Surface(
-                        color = when {
-                            label.isPortal -> Color(0xCC0D4A68)
-                            label.isNpc -> Color(0xCC4B3610)
-                            label.isBoss -> Color(0xCC5B111C)
-                            else -> Color(0xAA0E172A)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        border = if (label.isSelected || label.isBoss) BorderStroke(1.dp, SunGold) else null
-                    ) {
-                        Text(
-                            text = label.text,
-                            color = when {
-                                label.isPortal -> ArcaneCyan
-                                label.isNpc -> SunGoldBright
-                                label.isBoss -> SunGoldBright
-                                else -> TextPrimary
-                            },
-                            fontSize = if (label.isBoss) 12.sp else 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                    label.hpFraction?.let { frac ->
                         Box(
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .width(if (label.isBoss) 78.dp else 46.dp)
-                                .height(if (label.isBoss) 6.dp else 4.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xBB000000))
+                            modifier = Modifier.layout { measurable, constraints ->
+                                val placeable = measurable.measure(
+                                    constraints.copy(minWidth = 0, minHeight = 0)
+                                )
+                                layout(0, 0) {
+                                    placeable.place(px - placeable.width / 2, py - placeable.height)
+                                }
+                            },
+                            contentAlignment = Alignment.BottomCenter
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(frac.coerceIn(0f, 1f))
-                                    .height(6.dp)
-                                    .background(if (label.isBoss) SunGold else CrimsonHp)
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (label.hasQuestMarker) {
+                                        Text(
+                                            text = if (label.isNpc) "!" else "★",
+                                            color = SunGoldBright,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp,
+                                            style = TextStyle(shadow = labelShadow)
+                                        )
+                                    }
+                                    if (isMonsterLabel) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            label.level?.let { lvl ->
+                                                Text(
+                                                    text = "Lv.$lvl",
+                                                    color = levelTextColor,
+                                                    fontSize = if (label.isBoss) 11.sp else 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1,
+                                                    style = TextStyle(shadow = labelShadow)
+                                                )
+                                            }
+                                            Text(
+                                                text = if (label.isBoss && label.subText != null) "👑 ${label.text}" else label.text,
+                                                color = levelTextColor,
+                                                fontSize = if (label.isBoss) 12.sp else 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = TextStyle(shadow = labelShadow)
+                                            )
+                                        }
+                                    } else {
+                                        Surface(
+                                            color = when {
+                                                label.isPortal -> Color(0xCC0D4A68)
+                                                label.isStair -> if (label.isBoss) Color(0xCC56181A) else Color(0xCC2E2418)
+                                                else -> Color(0xCC4B3610)
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = when {
+                                                label.isSelected -> BorderStroke(1.5.dp, SunGoldBright)
+                                                label.isStair -> BorderStroke(1.dp, if (label.isBoss) Color(0xFFEF6C57) else SunGoldBright.copy(alpha = 0.72f))
+                                                else -> null
+                                            }
+                                        ) {
+                                            Text(
+                                                text = label.text,
+                                                color = when {
+                                                    label.isPortal -> ArcaneCyan
+                                                    label.isStair && label.isBoss -> Color(0xFFFFB4A2)
+                                                    else -> SunGoldBright
+                                                },
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    label.hpFraction?.let { frac ->
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .width(if (label.isBoss) 82.dp else 52.dp)
+                                                .height(if (label.isBoss) 6.dp else 4.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xBB000000))
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(frac.coerceIn(0f, 1f))
+                                                    .height(6.dp)
+                                                    .background(if (label.isBoss) SunGold else CrimsonHp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        // 2. Floating damage/gold/heal popups
-        snapshot.floatingTexts.forEach { pop ->
-            val px = (pop.screenX * fullW).roundToInt()
-            val py = (pop.screenY * fullH).roundToInt()
-            Text(
-                text = pop.text,
-                color = Color(pop.color),
-                fontWeight = FontWeight.Bold,
-                fontSize = if (pop.isCrit) 19.sp else 14.sp,
-                modifier = Modifier
-                    .absoluteOffset { IntOffset(px - with(density) { 40.dp.roundToPx() }, py) }
-                    .alpha(pop.alpha)
-            )
+                snapshot.floatingTexts.forEach { pop ->
+                    key(pop.id) {
+                        val px = (pop.screenX * fullW).roundToInt()
+                        val py = (pop.screenY * fullH).roundToInt()
+                        Text(
+                            text = pop.text,
+                            color = Color(pop.color),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (pop.isCrit) 19.sp else 14.sp,
+                            modifier = Modifier
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(
+                                        constraints.copy(minWidth = 0, minHeight = 0)
+                                    )
+                                    layout(0, 0) {
+                                        placeable.place(px - placeable.width / 2, py - placeable.height / 2)
+                                    }
+                                }
+                                .alpha(pop.alpha)
+                        )
+                    }
+                }
+            }
         }
 
         // 3. Safe-area HUD controls
@@ -348,23 +422,55 @@ fun GameHudOverlay(
                     .align(Alignment.TopCenter)
                     .padding(top = 86.dp)
             ) {
+                val targetColor = when (snapshot.targetLevelDiffColorKind) {
+                    3 -> Color(0xFFFF6B6B)
+                    2 -> Color(0xFFFDE047)
+                    1 -> Color(0xFF4ADE80)
+                    else -> if (snapshot.targetIsBoss) SunGoldBright else TextPrimary
+                }
+                val targetBorderColor = when (snapshot.targetLevelDiffColorKind) {
+                    3 -> Color(0xFFB71C1C)
+                    2 -> Color(0xFFFACC15)
+                    1 -> Color(0xFF22C55E)
+                    else -> if (snapshot.targetIsBoss) SunGold else CrimsonHp
+                }
                 Surface(
                     color = HudNightGlass,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, if (snapshot.targetIsBoss) SunGold else CrimsonHp),
-                    modifier = Modifier.width(190.dp)
+                    border = BorderStroke(1.2.dp, targetBorderColor),
+                    modifier = Modifier.width(210.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(
-                            text = if (snapshot.targetIsBoss) "👑 ${snapshot.targetName ?: ""}" else snapshot.targetName ?: "",
-                            color = if (snapshot.targetIsBoss) SunGoldBright else TextPrimary,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            snapshot.targetLevel?.let { lvl ->
+                                Surface(
+                                    color = targetBorderColor.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(5.dp)
+                                ) {
+                                    Text(
+                                        text = "Lv.$lvl",
+                                        color = targetColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (snapshot.targetIsBoss) "👑 ${snapshot.targetName ?: ""}" else snapshot.targetName ?: "",
+                                color = targetColor,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         HudBar(
                             fraction = snapshot.targetHpFraction,
                             color = if (snapshot.targetIsBoss) SunGold else CrimsonHp,
@@ -381,14 +487,30 @@ fun GameHudOverlay(
                     .padding(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                SideQuickButton(Icons.Default.ShoppingBag, stringResource(R.string.hud_bag), SunGold, "btn_open_bag") {
-                    onOpenPanel(GamePanel.INVENTORY)
+                Box(contentAlignment = Alignment.TopEnd) {
+                    SideQuickButton(Icons.Default.ShoppingBag, stringResource(R.string.hud_bag), SunGold, "btn_open_bag") {
+                        onOpenPanel(GamePanel.INVENTORY)
+                    }
+                    if (hero.skillPoints > 0) {
+                        Surface(
+                            color = SunGoldBright,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, HudNight),
+                            modifier = Modifier.size(18.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "${hero.skillPoints}",
+                                    color = HudNight,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
                 }
                 SideQuickButton(Icons.Default.TaskAlt, stringResource(R.string.hud_quests), EmeraldLife, "btn_open_quests") {
                     onOpenPanel(GamePanel.QUESTS)
-                }
-                SideQuickButton(Icons.Default.AutoAwesome, stringResource(R.string.hud_skills), ArcaneCyan, "btn_open_skills") {
-                    onOpenPanel(GamePanel.SKILLS)
                 }
                 SideQuickButton(Icons.Default.Storefront, stringResource(R.string.hud_shop), Color(0xFFFFA940), "btn_open_shop") {
                     onOpenPanel(GamePanel.SHOP)

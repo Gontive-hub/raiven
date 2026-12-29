@@ -93,7 +93,6 @@ class GameMeshes {
     val wingMesh: Mesh = buildWing()
 
     // High-detail Monster meshes
-    val slimeMesh: Mesh = buildSlime()
     val shroomMesh: Mesh = buildShroom()
     val wolfMesh: Mesh = buildWolf()
     val impMesh: Mesh = buildImp()
@@ -429,15 +428,6 @@ class GameMeshes {
         addBox(0.45f, 0.15f, 0f, 0.85f, 0.32f, 0.05f, 1.0f, 0.96f, 0.84f)
         addBox(0.95f, 0.30f, 0f, 0.52f, 0.24f, 0.04f, 1.0f, 0.90f, 0.62f)
         addBox(0.60f, -0.04f, 0f, 0.66f, 0.18f, 0.04f, 0.98f, 0.98f, 0.92f)
-    }.build()
-
-    private fun buildSlime(): Mesh = MeshBuilder().apply {
-        addSphere(0f, 0.45f, 0f, 0.70f, 0.54f, 0.70f, 10, 14, 0.22f, 0.90f, 0.48f, 0.96f)
-        addSphere(-0.22f, 0.74f, 0.22f, 0.16f, 0.11f, 0.16f, 5, 7, 0.86f, 1.0f, 0.90f)
-        addBox(-0.22f, 0.48f, 0.62f, 0.13f, 0.19f, 0.08f, 0.10f, 0.14f, 0.18f)
-        addBox(0.22f, 0.48f, 0.62f, 0.13f, 0.19f, 0.08f, 0.10f, 0.14f, 0.18f)
-        addBox(-0.24f, 0.53f, 0.665f, 0.04f, 0.04f, 0.02f, 1f, 1f, 1f)
-        addBox(0.20f, 0.53f, 0.665f, 0.04f, 0.04f, 0.02f, 1f, 1f, 1f)
     }.build()
 
     private fun buildShroom(): Mesh = MeshBuilder().apply {

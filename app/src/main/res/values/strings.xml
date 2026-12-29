@@ -64,6 +64,21 @@
     <string name="inv_slot_weapon">سلاح</string>
     <string name="inv_slot_ring">خاتم</string>
     <string name="inv_bag_count">خانات الحقيبة</string>
+    <string name="inv_tab_bag">الحقيبة والعتاد</string>
+    <string name="inv_tab_combat">الإحصائيات والتطوير</string>
+    <string name="inv_tab_skills">القدرات والمهارات</string>
+    <string name="inv_tab_quests">سجل المهام</string>
+    <string name="inv_page_prev">الصفحة السابقة</string>
+    <string name="inv_page_next">الصفحة التالية</string>
+    <string name="inv_slot_locked">خانة إضافية تُفتح لاحقاً</string>
+    <string name="inv_stats_slain">وحوش مهزومة</string>
+    <string name="inv_stats_quests">مهام مكتملة</string>
+    <string name="inv_stats_mp">طاقة</string>
+    <string name="inv_stats_hp">صحة</string>
+    <string name="inv_forge_title">تطوير السلاح المجهز</string>
+    <string name="inv_forge_empty">جهّز سلاحاً من الحقيبة لتطويره</string>
+    <string name="inv_double_tap_hint">اضغط للتفاصيل أو مرتين للتجهيز / اسحب مطولاً</string>
+    <string name="inv_skill_points_badge">نقاط</string>
 
     <!-- Quests -->
     <string name="quest_title">سجل المهام</string>

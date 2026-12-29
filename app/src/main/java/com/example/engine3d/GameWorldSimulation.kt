@@ -2,6 +2,7 @@ package com.example.engine3d
 
 import com.example.game.GameCatalog
 import com.example.game.HeroClass
+import com.example.game.ItemRarity
 import com.example.game.MinimapDot
 import com.example.game.MonsterType
 import com.example.game.NpcDef
@@ -19,12 +20,19 @@ class MonsterEntity(
     val type: MonsterType,
     val spawnX: Float,
     val spawnZ: Float,
+    val level: Int = 1,
+    val attack: Int = type.attack,
+    val defense: Int = type.defense,
+    val xpReward: Int = type.xpReward,
+    val goldMin: Int = type.goldMin,
+    val goldMax: Int = type.goldMax,
     var x: Float = spawnX,
     var z: Float = spawnZ,
     var yaw: Float = 0f,
     var hp: Int = type.maxHp,
     var maxHp: Int = type.maxHp,
     var alive: Boolean = true,
+    var provoked: Boolean = false,
     var respawnTimer: Float = 0f,
     var attackCooldown: Float = 0f,
     var patrolTimer: Float = Random.nextFloat() * 4f,
@@ -40,7 +48,8 @@ class MonsterEntity(
     var hasScreamed: Boolean = false,
     var attackClipName: String = "attack",
     var attackIndex: Int = 0,
-    var runTime: Float = Random.nextFloat() * 0.8f
+    var runTime: Float = Random.nextFloat() * 0.8f,
+    val dungeonFloor: Int = 0
 )
 
 class ProjectileEntity(
@@ -69,6 +78,7 @@ class LootDropEntity(
     val goldAmount: Int,
     val hasItemDrop: Boolean,
     val isRare: Boolean,
+    val droppedRarity: ItemRarity? = null,
     var life: Float = 28f,
     var bobPhase: Float = Random.nextFloat() * 6.28f
 )
@@ -136,14 +146,34 @@ enum class PropKind {
     ROCK,
     CRYSTAL,
     VOLCANIC_ARCH,
-    FLOWER
+    FLOWER,
+    PROP_CRATE,
+    PROP_BARREL,
+    PROP_BARREL_DARK,
+    PROP_CAMPFIRE,
+    PROP_COOKING_SPIT,
+    PROP_BUCKET,
+    PROP_TUB,
+    PROP_TROUGH,
+    PROP_STOOL,
+    PROP_SACK_OPEN,
+    PROP_SACK_TIED,
+    PROP_FIREWOOD,
+    PROP_FENCE_SNOW,
+    PROP_PICKET_SNOW,
+    NATURE_FERN,
+    NATURE_HOSTA,
+    NATURE_SUCCULENT,
+    NATURE_REED,
+    NATURE_MUSHROOM,
+    NATURE_MUSHROOM_LAVENDER
 }
 
 interface SimulationCallbacks {
     fun onMonsterKilled(type: MonsterType, goldEarned: Int, xpEarned: Int, droppedItem: Boolean)
     fun onHeroDamaged(newHp: Int, isDead: Boolean)
     fun onMpUsed(newMp: Int)
-    fun onGoldLooted(amount: Int, hasBonusItem: Boolean)
+    fun onGoldLooted(amount: Int, droppedRarity: ItemRarity?)
     fun onZonePortalEntered(portal: PortalDef)
     fun onShowToast(message: String)
 }
@@ -153,6 +183,7 @@ interface SimulationCallbacks {
  */
 class GameWorldSimulation(private val audio: GameAudio) {
     @Volatile var callbacks: SimulationCallbacks? = null
+    @Volatile var lootDropResolver: ((MonsterType) -> ItemRarity?)? = null
 
     val lock = Any()
 
@@ -166,6 +197,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
     var heroAtk: Int = 26
     var heroDef: Int = 12
     var weaponEnhancePlus: Int = 0
+    @Volatile var equippedWeaponId: String = "wpn_starter"
     var skillLevels: IntArray = intArrayOf(1, 1, 1)
 
     var currentZone: ZoneId = ZoneId.ROMINA
@@ -215,8 +247,10 @@ class GameWorldSimulation(private val audio: GameAudio) {
     private var lastStepHalfCycle = 0
     var elapsedTime = 0f
 
+    var currentDungeonFloor: Int = 1
     var nearbyNpc: NpcDef? = null
     var nearbyPortal: PortalDef? = null
+    private val tmpCollisionPos = FloatArray(2)
 
     init {
         loadZone(ZoneId.ROMINA, 0f, 4f)
@@ -235,7 +269,8 @@ class GameWorldSimulation(private val audio: GameAudio) {
         s1: Int,
         s2: Int,
         s3: Int,
-        activeQuestMonster: String?
+        activeQuestMonster: String?,
+        equippedWeaponId: String = "wpn_starter"
     ) {
         synchronized(lock) {
             this.heroClass = heroClass
@@ -247,6 +282,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
             this.heroAtk = atk
             this.heroDef = def
             this.weaponEnhancePlus = weaponPlus
+            this.equippedWeaponId = equippedWeaponId
             this.skillLevels[0] = s1
             this.skillLevels[1] = s2
             this.skillLevels[2] = s3
@@ -260,6 +296,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
             currentZone = zone
             heroX = spawnX
             heroZ = spawnZ
+            currentDungeonFloor = if (zone == ZoneId.ROMINA_DUNGEON) RominaDungeonLayout.floorAtZ(spawnZ) else 1
             selectedMonsterUid = -1
             projectiles.clear()
             lootDrops.clear()
@@ -299,6 +336,40 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 addProp(PropKind.LAMP_POST, 4.5f, -13f, -20f, 1f)
                 addProp(PropKind.LAMP_POST, -6.5f, 0.5f, 90f, 1f)
                 addProp(PropKind.LAMP_POST, 6.5f, 0.5f, -90f, 1f)
+                // Medieval village decoration clusters (non-blocking, cozy RPG ambiance)
+                // Blacksmith corner near Rami (6.0, -4.5)
+                addProp(PropKind.PROP_CRATE, 7.6f, -5.0f, 18f, 1.55f)
+                addProp(PropKind.PROP_BARREL, 8.2f, -3.9f, 40f, 1.70f)
+                addProp(PropKind.PROP_BARREL_DARK, 7.3f, -3.2f, -25f, 1.65f)
+                addProp(PropKind.PROP_BUCKET, 6.8f, -5.8f, 12f, 1.80f)
+                addProp(PropKind.PROP_FIREWOOD, 8.6f, -6.1f, 35f, 1.75f)
+                addProp(PropKind.PROP_TROUGH, 9.6f, -4.6f, 52f, 1.45f)
+                // Quest guide corner near Lyla (-5.5, -5.0)
+                addProp(PropKind.PROP_CRATE, -7.2f, -4.7f, -16f, 1.55f)
+                addProp(PropKind.PROP_SACK_OPEN, -6.6f, -3.5f, 28f, 1.85f)
+                addProp(PropKind.PROP_SACK_TIED, -7.4f, -3.2f, -35f, 1.85f)
+                addProp(PropKind.PROP_BARREL, -8.1f, -5.5f, 10f, 1.70f)
+                addProp(PropKind.PROP_STOOL, -6.4f, -5.9f, 40f, 1.65f)
+                // Cozy campfire & cooking nook by lower-left cottage
+                addProp(PropKind.PROP_CAMPFIRE, -7.8f, 5.2f, 0f, 1.85f)
+                addProp(PropKind.PROP_COOKING_SPIT, -7.8f, 5.2f, 35f, 1.65f)
+                addProp(PropKind.PROP_FIREWOOD, -9.0f, 4.1f, 22f, 1.80f)
+                addProp(PropKind.PROP_STOOL, -6.6f, 4.5f, -50f, 1.65f)
+                addProp(PropKind.PROP_BUCKET, -6.9f, 6.2f, 15f, 1.75f)
+                // Market & wash nook by lower-right cottage
+                addProp(PropKind.PROP_TUB, 7.6f, 5.2f, 0f, 1.85f)
+                addProp(PropKind.PROP_BUCKET, 8.6f, 4.4f, 60f, 1.80f)
+                addProp(PropKind.PROP_BARREL, 8.8f, 5.6f, 15f, 1.70f)
+                addProp(PropKind.PROP_BARREL_DARK, 7.9f, 6.6f, -20f, 1.68f)
+                addProp(PropKind.PROP_CRATE, 9.2f, 6.5f, 28f, 1.50f)
+                addProp(PropKind.PROP_SACK_OPEN, 7.0f, 6.2f, 110f, 1.85f)
+                addProp(PropKind.PROP_SACK_TIED, 6.6f, 5.4f, -18f, 1.80f)
+                // Around central sun fountain (0, -9)
+                addProp(PropKind.PROP_BUCKET, 3.8f, -7.1f, 24f, 1.75f)
+                addProp(PropKind.PROP_TUB, -3.9f, -7.3f, 0f, 1.80f)
+                addProp(PropKind.PROP_BARREL_DARK, 3.6f, -11.4f, 18f, 1.65f)
+                addProp(PropKind.PROP_FIREWOOD, -9.8f, -6.4f, -38f, 1.75f)
+                addProp(PropKind.PROP_TROUGH, 9.8f, -6.5f, -45f, 1.40f)
                 // Iconic swaying palm trees using the user's uploaded PalmTree_Leaves.png texture!
                 addProp(PropKind.PALM_TREE, -7.8f, -13.5f, 25f, 1.15f)
                 addProp(PropKind.PALM_TREE, 7.8f, -13.5f, 160f, 1.12f)
@@ -315,6 +386,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
                     val z = sin(a) * dist
                     // Keep roads and portals clear
                     if (kotlin.math.abs(x) < 4.5f && z < -8f && z > -35f) continue
+                    if (kotlin.math.abs(x) < 5.5f && z > 10f && z < 34f) continue
                     if (sqrt((x - 30f) * (x - 30f) + (z + 14f) * (z + 14f)) < 6.5f) continue
                     val kind = when (i % 5) {
                         0 -> PropKind.PINE_TREE
@@ -354,11 +426,44 @@ class GameWorldSimulation(private val audio: GameAudio) {
                     if (sqrt(gx * gx + (gz + 9f) * (gz + 9f)) < 7.8f) continue
                     addProp(PropKind.GRASS_TUFT, gx, gz, ring.nextFloat() * 360f, 0.85f + ring.nextFloat() * 0.55f)
                 }
-                // Mossy boulders using Rocks.jpg
+                // Low-poly granite & river boulders
                 for (i in 0 until 12) {
                     val a = ring.nextFloat() * 2f * PI.toFloat()
                     val dist = 20f + ring.nextFloat() * 26f
                     addProp(PropKind.ROCK, cos(a) * dist, sin(a) * dist, ring.nextFloat() * 360f, 0.85f + ring.nextFloat() * 0.85f)
+                }
+                // Ferns, hostas, reeds & woodland mushrooms around outer meadow and tree ring
+                for (i in 0 until 14) {
+                    val a = ring.nextFloat() * 2f * PI.toFloat()
+                    val dist = 13.5f + ring.nextFloat() * 25f
+                    val px = cos(a) * dist
+                    val pz = sin(a) * dist
+                    if (kotlin.math.abs(px) < 4.2f && pz < -6f && pz > -34f) continue
+                    addProp(PropKind.NATURE_FERN, px, pz, ring.nextFloat() * 360f, 0.90f + ring.nextFloat() * 0.45f)
+                }
+                for (i in 0 until 10) {
+                    val a = ring.nextFloat() * 2f * PI.toFloat()
+                    val dist = 12.5f + ring.nextFloat() * 23f
+                    val px = cos(a) * dist
+                    val pz = sin(a) * dist
+                    if (kotlin.math.abs(px) < 4.2f && pz < -6f && pz > -34f) continue
+                    addProp(PropKind.NATURE_HOSTA, px, pz, ring.nextFloat() * 360f, 0.85f + ring.nextFloat() * 0.40f)
+                }
+                for (i in 0 until 10) {
+                    val a = ring.nextFloat() * 2f * PI.toFloat()
+                    val dist = 18.0f + ring.nextFloat() * 22f
+                    val px = cos(a) * dist
+                    val pz = sin(a) * dist
+                    if (kotlin.math.abs(px) < 4.2f && pz < -6f && pz > -34f) continue
+                    addProp(PropKind.NATURE_REED, px, pz, ring.nextFloat() * 360f, 0.95f + ring.nextFloat() * 0.45f)
+                }
+                for (i in 0 until 12) {
+                    val a = ring.nextFloat() * 2f * PI.toFloat()
+                    val dist = 15.0f + ring.nextFloat() * 24f
+                    val px = cos(a) * dist
+                    val pz = sin(a) * dist
+                    if (kotlin.math.abs(px) < 4.2f && pz < -6f && pz > -34f) continue
+                    addProp(PropKind.NATURE_MUSHROOM, px, pz, ring.nextFloat() * 360f, 0.85f + ring.nextFloat() * 0.45f)
                 }
             }
             ZoneId.EMERALD_FOREST -> {
@@ -369,6 +474,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
                     val x = cos(a) * dist
                     val z = sin(a) * dist
                     if (kotlin.math.abs(x) < 5.0f && z in -33f..28f) continue
+                    if (sqrt((x - 22f) * (x - 22f) + (z + 14f) * (z + 14f)) < 6.5f) continue
                     val kind = when (i % 6) {
                         0 -> PropKind.OAK_TREE
                         1 -> PropKind.BIRCH_TREE
@@ -402,6 +508,32 @@ class GameWorldSimulation(private val audio: GameAudio) {
                     val dist = 9f + (i % 3) * 10f
                     addProp(PropKind.CRYSTAL, cos(a) * dist, sin(a) * dist, r.nextFloat() * 360f, 0.9f + r.nextFloat() * 0.5f)
                 }
+                // Lush woodland floor: ferns, hostas, reeds, classic & glowing lavender mushrooms
+                for (i in 0 until 18) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 7.5f + r.nextFloat() * 29f
+                    addProp(PropKind.NATURE_FERN, cos(a) * dist, sin(a) * dist, r.nextFloat() * 360f, 0.95f + r.nextFloat() * 0.55f)
+                }
+                for (i in 0 until 12) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 8.0f + r.nextFloat() * 28f
+                    addProp(PropKind.NATURE_HOSTA, cos(a) * dist, sin(a) * dist, r.nextFloat() * 360f, 0.90f + r.nextFloat() * 0.45f)
+                }
+                for (i in 0 until 12) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 11.0f + r.nextFloat() * 26f
+                    addProp(PropKind.NATURE_REED, cos(a) * dist, sin(a) * dist, r.nextFloat() * 360f, 1.0f + r.nextFloat() * 0.50f)
+                }
+                for (i in 0 until 14) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 8.5f + r.nextFloat() * 27f
+                    addProp(PropKind.NATURE_MUSHROOM, cos(a) * dist, sin(a) * dist, r.nextFloat() * 360f, 0.90f + r.nextFloat() * 0.50f)
+                }
+                for (i in 0 until 12) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 9.0f + r.nextFloat() * 26f
+                    addProp(PropKind.NATURE_MUSHROOM_LAVENDER, cos(a) * dist, sin(a) * dist, r.nextFloat() * 360f, 0.95f + r.nextFloat() * 0.55f)
+                }
                 addProp(PropKind.LAMP_POST, -3.6f, 20f, 90f, 1f)
                 addProp(PropKind.LAMP_POST, 3.6f, 20f, -90f, 1f)
             }
@@ -428,31 +560,195 @@ class GameWorldSimulation(private val audio: GameAudio) {
                     val dist = 15f + r.nextFloat() * 20f
                     addProp(PropKind.CRYSTAL, cos(a) * dist, sin(a) * dist, r.nextFloat() * 360f, 1.0f + r.nextFloat() * 0.4f)
                 }
+                // Arid canyon succulents & dry grass tufts around volcanic rocks
+                for (i in 0 until 14) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 15.5f + r.nextFloat() * 25f
+                    val sx = cos(a) * dist
+                    val sz = sin(a) * dist
+                    if (sz > 18f && kotlin.math.abs(sx) < 6.5f) continue
+                    addProp(PropKind.NATURE_SUCCULENT, sx, sz, r.nextFloat() * 360f, 0.95f + r.nextFloat() * 0.55f)
+                }
+                for (i in 0 until 18) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 14.0f + r.nextFloat() * 26f
+                    val gx = cos(a) * dist
+                    val gz = sin(a) * dist
+                    if (gz > 18f && kotlin.math.abs(gx) < 6.5f) continue
+                    addProp(PropKind.GRASS_TUFT, gx, gz, r.nextFloat() * 360f, 0.95f + r.nextFloat() * 0.55f)
+                }
             }
             ZoneId.SNOW_VILLAGE -> {
                 // Uses the full imported Gingerbread Wonderland snowy village scene (snow_village.bin)
+                // Cozy campfire gathering near village square (verified walkable coordinates)
+                addProp(PropKind.PROP_CAMPFIRE, -4.6f, 11.4f, 0f, 1.90f)
+                addProp(PropKind.PROP_COOKING_SPIT, -4.6f, 11.4f, 25f, 1.70f)
+                addProp(PropKind.PROP_FIREWOOD, -5.8f, 10.6f, 38f, 1.85f)
+                addProp(PropKind.PROP_STOOL, -3.6f, 11.9f, -40f, 1.65f)
+                // Shop / trader corner near npc_snow_shop (3.2, 8.2)
+                addProp(PropKind.PROP_CRATE, 4.9f, 8.5f, 16f, 1.60f)
+                addProp(PropKind.PROP_BARREL, 5.7f, 7.6f, 30f, 1.72f)
+                addProp(PropKind.PROP_BARREL_DARK, 4.8f, 7.0f, -18f, 1.68f)
+                addProp(PropKind.PROP_SACK_OPEN, 4.3f, 9.5f, 45f, 1.85f)
+                addProp(PropKind.PROP_SACK_TIED, 5.3f, 9.6f, -22f, 1.85f)
+                addProp(PropKind.PROP_BUCKET, 6.1f, 8.9f, 10f, 1.80f)
+                // Guide corner near npc_snow_guide (-3.2, 8.2)
+                addProp(PropKind.PROP_BARREL, -5.4f, 7.8f, 12f, 1.70f)
+                addProp(PropKind.PROP_CRATE, -6.2f, 7.0f, -28f, 1.55f)
+                addProp(PropKind.PROP_TUB, -5.0f, 6.7f, 0f, 1.82f)
+                addProp(PropKind.PROP_FIREWOOD, -6.8f, 8.4f, 65f, 1.80f)
+                // Snowy wooden fences framing the plaza entrance
+                addProp(PropKind.PROP_FENCE_SNOW, -5.8f, 14.2f, 90f, 1.80f)
+                addProp(PropKind.PROP_PICKET_SNOW, -5.8f, 16.5f, 90f, 1.80f)
+                addProp(PropKind.PROP_FENCE_SNOW, 5.8f, 14.2f, 90f, 1.80f)
+                addProp(PropKind.PROP_PICKET_SNOW, 5.8f, 16.5f, 90f, 1.80f)
+                // Side troughs & barrels
+                addProp(PropKind.PROP_TROUGH, 7.0f, 3.0f, 15f, 1.45f)
+                addProp(PropKind.PROP_TROUGH, -7.0f, 3.0f, -15f, 1.45f)
             }
             ZoneId.WINTER_VILLAGE -> {
                 // Uses the full imported Low Poly Winter Village lakeside scene (winter_village.bin)
+                // Warm campfire nook near npc_winter_watch (-4.5, 6.0)
+                addProp(PropKind.PROP_CAMPFIRE, -2.2f, 3.5f, 0f, 1.90f)
+                addProp(PropKind.PROP_COOKING_SPIT, -2.2f, 3.5f, -30f, 1.70f)
+                addProp(PropKind.PROP_FIREWOOD, -3.4f, 2.7f, 45f, 1.80f)
+                addProp(PropKind.PROP_STOOL, -1.6f, 4.4f, 35f, 1.65f)
+                // Trader cluster near npc_winter_trader (-4.5, -4.0)
+                addProp(PropKind.PROP_CRATE, -6.1f, -3.6f, 22f, 1.58f)
+                addProp(PropKind.PROP_BARREL, -6.1f, -4.8f, -12f, 1.70f)
+                addProp(PropKind.PROP_BARREL_DARK, -5.8f, -2.5f, 40f, 1.68f)
+                addProp(PropKind.PROP_SACK_OPEN, -5.4f, -5.6f, 18f, 1.85f)
+                addProp(PropKind.PROP_SACK_TIED, -6.2f, -5.8f, -35f, 1.82f)
+                addProp(PropKind.PROP_BUCKET, -5.1f, -2.8f, 0f, 1.80f)
+                addProp(PropKind.PROP_TUB, -6.2f, 7.2f, 0f, 1.80f)
+                // Snowy fence accents & lakeside troughs
+                addProp(PropKind.PROP_FENCE_SNOW, -5.5f, 13.0f, 90f, 1.80f)
+                addProp(PropKind.PROP_PICKET_SNOW, 1.0f, 13.0f, 90f, 1.80f)
+                addProp(PropKind.PROP_TROUGH, 1.6f, 2.5f, 85f, 1.45f)
+                addProp(PropKind.PROP_FIREWOOD, 1.6f, -3.8f, -15f, 1.78f)
             }
             ZoneId.VOLCANO_ISLAND -> {
                 // Uses the full imported Volcano Island scene (volcano_island.glb)
+            }
+            ZoneId.EMERALD_CASTLE -> {
+                val r = Random(314)
+                // Dense emerald forest framing the castle plateau outside walls & approach road
+                for (i in 0 until 54) {
+                    val a = (i / 54f) * 2f * PI.toFloat() + r.nextFloat() * 0.12f
+                    val dist = 23f + r.nextFloat() * 24f
+                    val x = cos(a) * dist
+                    val z = sin(a) * dist
+                    if (kotlin.math.abs(x) < 19.5f && z in -19.5f..19.5f) continue
+                    if (kotlin.math.abs(x) < 5.8f && z in 14f..35f) continue
+                    val kind = when (i % 6) {
+                        0 -> PropKind.OAK_TREE
+                        1 -> PropKind.BIRCH_TREE
+                        2 -> PropKind.MAPLE_TREE
+                        else -> PropKind.PINE_TREE
+                    }
+                    addProp(kind, x, z, r.nextFloat() * 360f, 1.05f + r.nextFloat() * 0.50f)
+                }
+                for (i in 0 until 24) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 21f + r.nextFloat() * 22f
+                    val x = cos(a) * dist
+                    val z = sin(a) * dist
+                    if (kotlin.math.abs(x) < 19.5f && z in -19.5f..19.5f) continue
+                    if (kotlin.math.abs(x) < 5.5f && z in 14f..34f) continue
+                    addProp(PropKind.BUSH, x, z, r.nextFloat() * 360f, 0.95f + r.nextFloat() * 0.55f)
+                }
+                for (i in 0 until 32) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 20f + r.nextFloat() * 22f
+                    val x = cos(a) * dist
+                    val z = sin(a) * dist
+                    if (kotlin.math.abs(x) < 19.5f && z in -19.5f..19.5f) continue
+                    if (kotlin.math.abs(x) < 5.5f && z in 14f..34f) continue
+                    addProp(PropKind.GRASS_TUFT, x, z, r.nextFloat() * 360f, 0.9f + r.nextFloat() * 0.55f)
+                }
+                for (i in 0 until 18) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 20f + r.nextFloat() * 20f
+                    val x = cos(a) * dist
+                    val z = sin(a) * dist
+                    if (kotlin.math.abs(x) < 19.5f && z in -19.5f..19.5f) continue
+                    if (kotlin.math.abs(x) < 5.5f && z in 14f..34f) continue
+                    addProp(PropKind.FLOWER, x, z, r.nextFloat() * 360f, 1.0f + r.nextFloat() * 0.45f)
+                }
+                for (i in 0 until 12) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 22f + r.nextFloat() * 20f
+                    val x = cos(a) * dist
+                    val z = sin(a) * dist
+                    if (kotlin.math.abs(x) < 19.5f && z in -19.5f..19.5f) continue
+                    if (kotlin.math.abs(x) < 5.5f && z in 14f..34f) continue
+                    addProp(PropKind.ROCK, x, z, r.nextFloat() * 360f, 0.95f + r.nextFloat() * 0.75f)
+                }
+                for (i in 0 until 14) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 20.5f + r.nextFloat() * 20f
+                    val x = cos(a) * dist
+                    val z = sin(a) * dist
+                    if (kotlin.math.abs(x) < 19.5f && z in -19.5f..19.5f) continue
+                    if (kotlin.math.abs(x) < 5.5f && z in 14f..34f) continue
+                    addProp(PropKind.NATURE_FERN, x, z, r.nextFloat() * 360f, 0.95f + r.nextFloat() * 0.50f)
+                }
+                for (i in 0 until 10) {
+                    val a = r.nextFloat() * 2f * PI.toFloat()
+                    val dist = 21f + r.nextFloat() * 19f
+                    val x = cos(a) * dist
+                    val z = sin(a) * dist
+                    if (kotlin.math.abs(x) < 19.5f && z in -19.5f..19.5f) continue
+                    if (kotlin.math.abs(x) < 5.5f && z in 14f..34f) continue
+                    addProp(PropKind.NATURE_MUSHROOM_LAVENDER, x, z, r.nextFloat() * 360f, 0.95f + r.nextFloat() * 0.50f)
+                }
+                // Warm lamp posts flanking the cobblestone approach road near spawn
+                addProp(PropKind.LAMP_POST, -3.5f, 23f, 90f, 1f)
+                addProp(PropKind.LAMP_POST, 3.5f, 23f, -90f, 1f)
+            }
+            ZoneId.ROMINA_DUNGEON -> {
+                // Uses the continuous 7-floor Dungeon_Ruins GLB architecture rendered in GameRenderer
             }
         }
     }
 
     private fun populateMonsters(zone: ZoneId) {
-        fun spawn(type: MonsterType, x: Float, z: Float) {
-            monsters.add(MonsterEntity(uid = nextUid++, type = type, spawnX = x, spawnZ = z))
+        fun spawn(
+            type: MonsterType,
+            x: Float,
+            z: Float,
+            dungeonFloor: Int = 0,
+            levelRangeOverride: IntRange? = null
+        ) {
+            val range = levelRangeOverride ?: GameCatalog.getMonsterLevelRange(zone, type)
+            val level = if (range.first == range.last) range.first else Random.nextInt(range.first, range.last + 1)
+            val stats = GameCatalog.computeMonsterStats(type, level)
+            monsters.add(
+                MonsterEntity(
+                    uid = nextUid++,
+                    type = type,
+                    spawnX = x,
+                    spawnZ = z,
+                    level = level,
+                    attack = stats.attack,
+                    defense = stats.defense,
+                    xpReward = stats.xpReward,
+                    goldMin = stats.goldMin,
+                    goldMax = stats.goldMax,
+                    hp = stats.maxHp,
+                    maxHp = stats.maxHp,
+                    dungeonFloor = dungeonFloor
+                )
+            )
         }
         when (zone) {
             ZoneId.ROMINA -> {
                 // Friendly hunting fields surrounding the plaza
-                spawn(MonsterType.SLIME, -10f, 17f)
-                spawn(MonsterType.SLIME, -4f, 22f)
-                spawn(MonsterType.SLIME, 5f, 21f)
-                spawn(MonsterType.SLIME, 11f, 16f)
-                spawn(MonsterType.SLIME, -16f, 23f)
+                spawn(MonsterType.SHROOM, -10f, 17f)
+                spawn(MonsterType.SHROOM, -4f, 22f)
+                spawn(MonsterType.SHROOM, 5f, 21f)
+                spawn(MonsterType.SHROOM, 11f, 16f)
+                spawn(MonsterType.SHROOM, -16f, 23f)
 
                 spawn(MonsterType.SHROOM, -22f, 2f)
                 spawn(MonsterType.SHROOM, -24f, -10f)
@@ -472,8 +768,8 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 spawn(MonsterType.IMP, -14f, -6f)
                 spawn(MonsterType.IMP, 13f, -8f)
                 spawn(MonsterType.IMP, 0f, -10f)
-                spawn(MonsterType.WOLF, -20f, 0f)
-                spawn(MonsterType.WOLF, 20f, 2f)
+                spawn(MonsterType.EMBER_KNIGHT, -20f, 0f)
+                spawn(MonsterType.EMBER_KNIGHT, 20f, 2f)
                 spawn(MonsterType.SHROOM, -18f, -18f)
                 spawn(MonsterType.SHROOM, 18f, -18f)
                 // Forest Mini-Boss!
@@ -484,9 +780,9 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 spawn(MonsterType.MAGMA_HOUND, 12f, 8f)
                 spawn(MonsterType.MAGMA_HOUND, -18f, -2f)
                 spawn(MonsterType.MAGMA_HOUND, 18f, -2f)
-                spawn(MonsterType.EMBER_KNIGHT, -10f, -12f)
-                spawn(MonsterType.EMBER_KNIGHT, 10f, -12f)
-                spawn(MonsterType.EMBER_KNIGHT, 0f, -2f)
+                spawn(MonsterType.VULKAROS, -10f, -12f)
+                spawn(MonsterType.VULKAROS, 10f, -12f)
+                spawn(MonsterType.VULKAROS, 0f, -2f)
                 // Infernal Magma Hounds guarding the Dragon's Lair!
                 spawn(MonsterType.MAGMA_HOUND, -7.5f, -17.5f)
                 spawn(MonsterType.MAGMA_HOUND, 7.5f, -17.5f)
@@ -495,16 +791,86 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 // Iconic Crimson Dragon Boss in the volcanic center!
                 spawn(MonsterType.DRAGON_BOSS, 0f, -20f)
             }
-            ZoneId.SNOW_VILLAGE, ZoneId.WINTER_VILLAGE -> {
-                // Peaceful cozy snowy sanctuary villages!
+            ZoneId.SNOW_VILLAGE -> {
+                spawn(MonsterType.ICE_MONSTER, 8f, 4f)
+                spawn(MonsterType.ICE_MONSTER, -14f, 4f)
+                spawn(MonsterType.ICE_MONSTER, 14f, 4f)
+                spawn(MonsterType.ICE_MONSTER, -14f, -6f)
+                spawn(MonsterType.ICE_MONSTER, 14f, -6f)
+            }
+            ZoneId.WINTER_VILLAGE -> {
+                spawn(MonsterType.ICE_MONSTER, 8f, 4f)
+                spawn(MonsterType.ICE_MONSTER, 12f, -2f)
+                spawn(MonsterType.ICE_MONSTER, 10f, -14f)
+                spawn(MonsterType.ICE_MONSTER, 0f, -10f)
             }
             ZoneId.VOLCANO_ISLAND -> {
-                // Volcanic island branch guardians (shares Magma Hound & Goblin Warrior with Ember Canyon!)
+                // Volcanic island branch guardians (shares Magma Hound & Vulkaros with Ember Canyon!)
                 spawn(MonsterType.MAGMA_HOUND, -12f, 2f)
                 spawn(MonsterType.MAGMA_HOUND, -6f, -12f)
                 spawn(MonsterType.MAGMA_HOUND, 14f, -12f)
-                spawn(MonsterType.EMBER_KNIGHT, 8f, 22f)
-                spawn(MonsterType.EMBER_KNIGHT, 18f, 2f)
+                spawn(MonsterType.VULKAROS, 8f, 22f)
+                spawn(MonsterType.VULKAROS, 18f, 2f)
+            }
+            ZoneId.EMERALD_CASTLE -> {
+                // Castle courtyard guards & central Treant boss
+                spawn(MonsterType.EMBER_KNIGHT, -5.5f, 4.5f)
+                spawn(MonsterType.EMBER_KNIGHT, 5.5f, 4.5f)
+                spawn(MonsterType.EMBER_KNIGHT, -8.0f, -3.5f)
+                spawn(MonsterType.EMBER_KNIGHT, 8.0f, -3.5f)
+                spawn(MonsterType.IMP, -6.5f, 9.0f)
+                spawn(MonsterType.IMP, 6.5f, 9.0f)
+                spawn(MonsterType.IMP, 0f, 2.0f)
+                spawn(MonsterType.TREANT, 0f, -7.0f)
+            }
+            ZoneId.ROMINA_DUNGEON -> {
+                // Populate all 7 connected physical floors simultaneously (defeated monsters stay dead until exit)
+                val f1 = RominaDungeonLayout.floorSpec(1)
+                spawn(MonsterType.SHROOM, -2.5f, f1.centerZM + 1.5f, 1, 3..5)
+                spawn(MonsterType.SHROOM, 2.5f, f1.centerZM + 1.5f, 1, 3..5)
+                spawn(MonsterType.IMP, -4.5f, f1.centerZM - 2.6f, 1, 4..5)
+                spawn(MonsterType.IMP, 0f, f1.centerZM - 2.4f, 1, 4..6)
+                spawn(MonsterType.WOLF, 5.2f, f1.centerZM - 1.5f, 1, 4..6)
+
+                val f2 = RominaDungeonLayout.floorSpec(2)
+                spawn(MonsterType.IMP, -3.5f, f2.centerZM + 2.5f, 2, 6..7)
+                spawn(MonsterType.WOLF, 3.5f, f2.centerZM + 2.2f, 2, 6..7)
+                spawn(MonsterType.IMP, 0f, f2.centerZM - 2.0f, 2, 6..8)
+                spawn(MonsterType.EMBER_KNIGHT, -5.5f, f2.centerZM - 2.5f, 2, 7..8)
+
+                val f3 = RominaDungeonLayout.floorSpec(3)
+                spawn(MonsterType.WOLF, -2.0f, f3.centerZM + 2.8f, 3, 8..9)
+                spawn(MonsterType.IMP, 2.0f, f3.centerZM + 2.8f, 3, 8..9)
+                spawn(MonsterType.IMP, 0f, f3.centerZM - 0.5f, 3, 8..10)
+                spawn(MonsterType.EMBER_KNIGHT, -2.5f, f3.centerZM - 3.6f, 3, 9..10)
+                spawn(MonsterType.EMBER_KNIGHT, 2.5f, f3.centerZM - 3.6f, 3, 9..10)
+
+                val f4 = RominaDungeonLayout.floorSpec(4)
+                // Checkpoint floor with mid-dungeon Merchant on South-West corner
+                spawn(MonsterType.IMP, 1.5f, f4.centerZM + 1.8f, 4, 10..11)
+                spawn(MonsterType.EMBER_KNIGHT, 5.5f, f4.centerZM - 2.0f, 4, 10..12)
+                spawn(MonsterType.TREANT, 0f, f4.centerZM - 3.4f, 4, 12..12) // Mid-dungeon guardian
+
+                val f5 = RominaDungeonLayout.floorSpec(5)
+                spawn(MonsterType.WOLF, -4.2f, f5.centerZM + 2.8f, 5, 12..13)
+                spawn(MonsterType.IMP, 4.2f, f5.centerZM + 2.8f, 5, 12..14)
+                spawn(MonsterType.EMBER_KNIGHT, 0f, f5.centerZM, 5, 13..14)
+                spawn(MonsterType.EMBER_KNIGHT, -3.5f, f5.centerZM - 3.6f, 5, 13..15)
+                spawn(MonsterType.EMBER_KNIGHT, 3.5f, f5.centerZM - 3.6f, 5, 13..15)
+
+                val f6 = RominaDungeonLayout.floorSpec(6)
+                spawn(MonsterType.EMBER_KNIGHT, -1.5f, f6.centerZM + 2.8f, 6, 14..15)
+                spawn(MonsterType.EMBER_KNIGHT, 1.5f, f6.centerZM + 2.8f, 6, 14..15)
+                spawn(MonsterType.EMBER_KNIGHT, 0f, f6.centerZM - 0.8f, 6, 15..16)
+                spawn(MonsterType.TREANT, 0f, f6.centerZM - 3.8f, 6, 16..16) // Gatekeeper guardian
+
+                val f7 = RominaDungeonLayout.floorSpec(7)
+                // Floor 7: Grand Boss Sanctum ("عرش الظلال") — wide open central arena ready for future bosses!
+                spawn(MonsterType.EMBER_KNIGHT, -6.5f, f7.centerZM + 2.5f, 7, 16..17)
+                spawn(MonsterType.EMBER_KNIGHT, 6.5f, f7.centerZM + 2.5f, 7, 16..17)
+                spawn(MonsterType.EMBER_KNIGHT, -6.2f, f7.centerZM - 4.2f, 7, 16..17)
+                spawn(MonsterType.EMBER_KNIGHT, 6.2f, f7.centerZM - 4.2f, 7, 16..17)
+                spawn(MonsterType.TREANT, 0f, f7.centerZM - 1.2f, 7, 18..18)
             }
         }
     }
@@ -596,9 +962,9 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 } else {
                     // In range! Auto face & fire skills/attacks
                     heroYaw = Math.toDegrees(atan2((target.x - heroX).toDouble(), (target.z - heroZ).toDouble())).toFloat()
-                    if (heroHp < heroMaxHp * 0.55f && skillCooldowns[2] <= 0f && heroMp >= 24) {
+                    if (heroHp < heroMaxHp * 0.55f && skillCooldowns[2] <= 0f && heroMp >= 24 && (heroClass == HeroClass.CLERIC || basicAttackCooldown <= 0f)) {
                         triggerSkillInternal(2)
-                    } else if (skillCooldowns[0] <= 0f && heroMp >= 18) {
+                    } else if (skillCooldowns[0] <= 0f && heroMp >= 18 && basicAttackCooldown <= 0f) {
                         triggerSkillInternal(0)
                     } else if (basicAttackCooldown <= 0f) {
                         triggerBasicAttackInternal()
@@ -614,12 +980,17 @@ class GameWorldSimulation(private val audio: GameAudio) {
             val nz = moveZ / mLen
             heroX += nx * speed * dt
             heroZ += nz * speed * dt
-            // Clamp to zone arena radius
-            val maxR = currentZone.worldRadius - 5f
-            val r = sqrt(heroX * heroX + heroZ * heroZ)
-            if (r > maxR) {
-                heroX = heroX / r * maxR
-                heroZ = heroZ / r * maxR
+            resolveWorldCollisions(heroX, heroZ, if (isMounted) 0.62f else 0.50f, tmpCollisionPos)
+            heroX = tmpCollisionPos[0]
+            heroZ = tmpCollisionPos[1]
+            // Clamp to zone arena radius (Romina Dungeon uses exact per-floor & staircase walls)
+            if (currentZone != ZoneId.ROMINA_DUNGEON) {
+                val maxR = currentZone.worldRadius - 5f
+                val r = sqrt(heroX * heroX + heroZ * heroZ)
+                if (r > maxR) {
+                    heroX = heroX / r * maxR
+                    heroZ = heroZ / r * maxR
+                }
             }
             heroYaw = Math.toDegrees(atan2(nx.toDouble(), nz.toDouble())).toFloat()
             heroWalkCycle += dt * (if (isMounted) 14f else 11f)
@@ -674,6 +1045,16 @@ class GameWorldSimulation(private val audio: GameAudio) {
             ?.takeIf { dist(heroX, heroZ, it.x, it.z) < 4.8f }
         nearbyPortal = portals.minByOrNull { dist(heroX, heroZ, it.x, it.z) }
             ?.takeIf { dist(heroX, heroZ, it.x, it.z) < 4.2f }
+
+        // Purely informational floor indicator as the player physically walks up/down the stairs
+        if (currentZone == ZoneId.ROMINA_DUNGEON) {
+            val newFloor = RominaDungeonLayout.floorAtZ(heroZ)
+            if (newFloor != currentDungeonFloor) {
+                currentDungeonFloor = newFloor
+                val spec = RominaDungeonLayout.floorSpec(newFloor)
+                callbacks?.onShowToast("الطابق $newFloor / 7 — ${spec.subtitleAr}")
+            }
+        }
     }
 
     fun enterNearbyPortal() {
@@ -699,13 +1080,13 @@ class GameWorldSimulation(private val audio: GameAudio) {
         }
         heroAttackAnim = 1.0f
         basicAttackCooldown = when (heroClass) {
-            HeroClass.FIGHTER -> 0.45f
-            HeroClass.HUNTER -> 0.42f
-            HeroClass.CLERIC -> 0.52f
+            HeroClass.FIGHTER -> 0.50f
+            HeroClass.HUNTER -> 0.50f
+            HeroClass.CLERIC -> 0.55f
         }
 
         val hy = TerrainMath.getHeight(currentZone, heroX, heroZ) + 1.15f
-        val (dmg, isCrit) = computeDamage(heroAtk, target?.type?.defense ?: 0, 1.0f)
+        val (dmg, isCrit) = computeDamage(heroAtk, target?.defense ?: 0, 1.0f)
 
         when (heroClass) {
             HeroClass.FIGHTER -> {
@@ -736,17 +1117,21 @@ class GameWorldSimulation(private val audio: GameAudio) {
 
     private fun triggerSkillInternal(skillIndex: Int) {
         if (heroDead || skillIndex !in 0..2) return
-        if (isMounted) isMounted = false
         val skill = GameCatalog.getSkillsForClass(heroClass)[skillIndex]
         if (skillCooldowns[skillIndex] > 0f) return
+        if (skill.damageMultiplier > 0f && basicAttackCooldown > 0f) return
         if (heroMp < skill.mpCost) {
             callbacks?.onShowToast("الطاقة (MP) غير كافية!")
             return
         }
+        if (isMounted) isMounted = false
         heroMp -= skill.mpCost
         callbacks?.onMpUsed(heroMp)
         val lvlBoost = 1f + (skillLevels[skillIndex] - 1) * 0.22f
         skillCooldowns[skillIndex] = skill.cooldownSec
+        if (skill.damageMultiplier > 0f) {
+            basicAttackCooldown = maxOf(basicAttackCooldown, 0.50f)
+        }
         heroAttackAnim = 1.0f
 
         val hy = TerrainMath.getHeight(currentZone, heroX, heroZ) + 0.3f
@@ -777,7 +1162,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 spawnBurst(heroX, hy + 1.0f, heroZ, 26, rColor.first, rColor.second, rColor.third)
 
                 monsters.filter { it.alive && dist(heroX, heroZ, it.x, it.z) <= skill.range }.forEach { m ->
-                    val (dmg, isCrit) = computeDamage(heroAtk, m.type.defense, skill.damageMultiplier * lvlBoost)
+                    val (dmg, isCrit) = computeDamage(heroAtk, m.defense, skill.damageMultiplier * lvlBoost)
                     applyDamageToMonster(m, dmg, isCrit)
                 }
             } else {
@@ -785,7 +1170,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 if (target != null) {
                     selectedMonsterUid = target.uid
                     heroYaw = Math.toDegrees(atan2((target.x - heroX).toDouble(), (target.z - heroZ).toDouble())).toFloat()
-                    val (dmg, isCrit) = computeDamage(heroAtk, target.type.defense, skill.damageMultiplier * lvlBoost)
+                    val (dmg, isCrit) = computeDamage(heroAtk, target.defense, skill.damageMultiplier * lvlBoost)
                     if (heroClass == HeroClass.FIGHTER) {
                         audio.playSlash()
                         spawnShockwave(target.x, TerrainMath.getHeight(currentZone, target.x, target.z) + 0.3f, target.z, 3.2f, 1.0f, 0.38f, 0.14f)
@@ -898,6 +1283,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
 
     private fun applyDamageToMonster(m: MonsterEntity, dmg: Int, isCrit: Boolean) {
         if (!m.alive) return
+        m.provoked = true
         m.hp -= dmg
         m.hitFlash = 1.0f
         if (m.attackAnim < 0.2f) m.hitAnim = 1.0f
@@ -916,17 +1302,23 @@ class GameWorldSimulation(private val audio: GameAudio) {
         if (m.hp <= 0) {
             m.hp = 0
             m.alive = false
+            m.provoked = false
             m.deathAnim = 1.0f
             m.hitAnim = 0f
             m.attackAnim = 0f
             m.screamAnim = 0f
             m.isMoving = false
-            m.respawnTimer = if (m.type.isBoss) 22f else 9f
+            if (currentZone.isRominaDungeon) {
+                m.respawnTimer = Float.POSITIVE_INFINITY
+            } else {
+                m.respawnTimer = if (m.type.isBoss) 22f else 9f
+            }
             if (selectedMonsterUid == m.uid) selectedMonsterUid = -1
-            val gold = Random.nextInt(m.type.goldMin, m.type.goldMax + 1)
-            val xp = m.type.xpReward
-            val dropChance = if (m.type.isBoss) 1.0f else 0.34f
-            val droppedItem = Random.nextFloat() < dropChance
+            val gold = Random.nextInt(m.goldMin, m.goldMax + 1)
+            val xp = m.xpReward
+            val droppedRarity = lootDropResolver?.invoke(m.type)
+            val droppedItem = droppedRarity != null
+            val isHighTier = droppedRarity != null && droppedRarity != ItemRarity.COMMON
             lootDrops.add(
                 LootDropEntity(
                     uid = nextUid++,
@@ -935,7 +1327,8 @@ class GameWorldSimulation(private val audio: GameAudio) {
                     z = m.z,
                     goldAmount = gold,
                     hasItemDrop = droppedItem,
-                    isRare = m.type.isBoss || droppedItem
+                    isRare = isHighTier,
+                    droppedRarity = droppedRarity
                 )
             )
             spawnShockwave(m.x, TerrainMath.getHeight(currentZone, m.x, m.z) + 0.15f, m.z, 2.8f, 1f, 0.85f, 0.2f)
@@ -947,22 +1340,26 @@ class GameWorldSimulation(private val audio: GameAudio) {
         for (m in monsters) {
             if (!m.alive) {
                 if (m.deathAnim > 0f) m.deathAnim = (m.deathAnim - dt * 0.62f).coerceAtLeast(0f)
-                m.respawnTimer -= dt
-                if (m.respawnTimer <= 0f) {
-                    m.alive = true
-                    m.hp = m.maxHp
-                    m.x = m.spawnX
-                    m.z = m.spawnZ
-                    m.hitFlash = 0f
-                    m.deathAnim = 0f
-                    m.hitAnim = 0f
-                    m.attackAnim = 0f
-                    m.screamAnim = 0f
-                    m.hasScreamed = false
+                // In all 7 floors of Romina Dungeon, defeated monsters stay dead until leaving the dungeon
+                if (!currentZone.isRominaDungeon) {
+                    m.respawnTimer -= dt
+                    if (m.respawnTimer <= 0f) {
+                        m.alive = true
+                        m.provoked = false
+                        m.hp = m.maxHp
+                        m.x = m.spawnX
+                        m.z = m.spawnZ
+                        m.hitFlash = 0f
+                        m.deathAnim = 0f
+                        m.hitAnim = 0f
+                        m.attackAnim = 0f
+                        m.screamAnim = 0f
+                        m.hasScreamed = false
+                    }
                 }
                 continue
             }
-            m.animPhase += dt * (if (m.type == MonsterType.SLIME) 4.2f else 3.4f)
+            m.animPhase += dt * 3.4f
             if (m.hitFlash > 0f) m.hitFlash = (m.hitFlash - dt * 4f).coerceAtLeast(0f)
             if (m.attackCooldown > 0f) m.attackCooldown = (m.attackCooldown - dt).coerceAtLeast(0f)
             if (m.attackAnim > 0f) m.attackAnim = (m.attackAnim - dt * 0.80f).coerceAtLeast(0f)
@@ -972,8 +1369,20 @@ class GameWorldSimulation(private val audio: GameAudio) {
 
             val dToHero = dist(m.x, m.z, heroX, heroZ)
             val dToSpawn = dist(m.x, m.z, m.spawnX, m.spawnZ)
+            val onSameElevation = if (currentZone == ZoneId.ROMINA_DUNGEON) {
+                val hy = TerrainMath.getHeight(currentZone, heroX, heroZ)
+                val my = TerrainMath.getHeight(currentZone, m.x, m.z)
+                kotlin.math.abs(my - hy) <= 2.6f
+            } else true
+            val isLowLevelPassive = (heroLevel - m.level) >= 5
+            if (heroDead || !onSameElevation || dToSpawn >= 24f || dToHero > 24f) {
+                m.provoked = false
+            }
+            val shouldAggro = !heroDead && onSameElevation && dToSpawn < 24f && (
+                m.provoked || (!isLowLevelPassive && dToHero < m.type.aggroRange)
+            )
 
-            if (!heroDead && dToHero < m.type.aggroRange && dToSpawn < 24f) {
+            if (shouldAggro) {
                 val dx = heroX - m.x
                 val dz = heroZ - m.z
                 m.yaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
@@ -1006,13 +1415,13 @@ class GameWorldSimulation(private val audio: GameAudio) {
                             ProjectileEntity(
                                 m.x, my, m.z,
                                 dx / len * 12f, (hy - my) / len * 12f, dz / len * 12f,
-                                -1, (m.type.attack - heroDef * 0.45f).toInt().coerceAtLeast(2),
+                                -1, (m.attack - heroDef * 0.45f).toInt().coerceAtLeast(2),
                                 isCrit = false, isEnemy = true,
                                 colorR = 0.55f, colorG = 0.25f, colorB = 1.0f, isArrow = false
                             )
                         )
                     } else {
-                        val dmg = (m.type.attack - heroDef * 0.45f).toInt().coerceAtLeast(2)
+                        val dmg = (m.attack - heroDef * 0.45f).toInt().coerceAtLeast(2)
                         damageHero(dmg)
                     }
                 }
@@ -1038,7 +1447,143 @@ class GameWorldSimulation(private val audio: GameAudio) {
                     m.runTime += dt * 0.62f
                 }
             }
+            if (m.isMoving) {
+                val mobR = (0.45f * m.type.scale).coerceIn(0.42f, 0.85f)
+                if (currentZone == ZoneId.ROMINA_DUNGEON && m.dungeonFloor in 1..7) {
+                    tmpCollisionPos[0] = m.x
+                    tmpCollisionPos[1] = m.z
+                    RominaDungeonLayout.resolveMonsterCollision(tmpCollisionPos, mobR, m.dungeonFloor)
+                    m.x = tmpCollisionPos[0]
+                    m.z = tmpCollisionPos[1]
+                } else {
+                    resolveWorldCollisions(m.x, m.z, mobR, tmpCollisionPos)
+                    m.x = tmpCollisionPos[0]
+                    m.z = tmpCollisionPos[1]
+                }
+            }
         }
+    }
+
+    private fun resolveWorldCollisions(inX: Float, inZ: Float, radius: Float, outPos: FloatArray) {
+        var x = inX
+        var z = inZ
+
+        fun pushOutCircle(cx: Float, cz: Float, obstacleRadius: Float) {
+            val minR = obstacleRadius + radius
+            val dx = x - cx
+            val dz = z - cz
+            val d2 = dx * dx + dz * dz
+            if (d2 < minR * minR) {
+                if (d2 > 1e-6f) {
+                    val d = sqrt(d2)
+                    val scale = minR / d
+                    x = cx + dx * scale
+                    z = cz + dz * scale
+                } else {
+                    z = cz + minR
+                }
+            }
+        }
+
+        fun pushOutObb(cx: Float, cz: Float, yawDeg: Float, hx: Float, hz: Float) {
+            val rad = Math.toRadians(yawDeg.toDouble())
+            val c = cos(rad).toFloat()
+            val s = sin(rad).toFloat()
+            val dx = x - cx
+            val dz = z - cz
+            // Transform world delta into prop-local XZ coordinates
+            val lx = dx * c - dz * s
+            val lz = dx * s + dz * c
+
+            if (lx > -hx && lx < hx && lz > -hz && lz < hz) {
+                val penX = hx - kotlin.math.abs(lx)
+                val penZ = hz - kotlin.math.abs(lz)
+                val newLx: Float
+                val newLz: Float
+                if (penX < penZ) {
+                    newLx = if (lx >= 0f) hx + radius else -hx - radius
+                    newLz = lz
+                } else {
+                    newLx = lx
+                    newLz = if (lz >= 0f) hz + radius else -hz - radius
+                }
+                x = cx + newLx * c + newLz * s
+                z = cz - newLx * s + newLz * c
+            } else {
+                val clampedX = lx.coerceIn(-hx, hx)
+                val clampedZ = lz.coerceIn(-hz, hz)
+                val ox = lx - clampedX
+                val oz = lz - clampedZ
+                val d2 = ox * ox + oz * oz
+                if (d2 > 1e-6f && d2 < radius * radius) {
+                    val d = sqrt(d2)
+                    val push = radius - d
+                    val dlx = (ox / d) * push
+                    val dlz = (oz / d) * push
+                    x += dlx * c + dlz * s
+                    z += -dlx * s + dlz * c
+                }
+            }
+        }
+
+        for (iter in 0 until 2) {
+            for (prop in props) {
+                when (prop.kind) {
+                    PropKind.COTTAGE -> pushOutObb(
+                        prop.x, prop.z, prop.yaw,
+                        2.52f * prop.scale, 2.12f * prop.scale
+                    )
+                    PropKind.MONUMENT -> pushOutCircle(prop.x, prop.z, 3.95f * prop.scale)
+                    PropKind.VOLCANIC_ARCH -> {
+                        val rad = Math.toRadians(prop.yaw.toDouble())
+                        val c = cos(rad).toFloat()
+                        val s = sin(rad).toFloat()
+                        val off = 1.85f * prop.scale
+                        val pr = 0.78f * prop.scale
+                        pushOutCircle(prop.x - off * c, prop.z + off * s, pr)
+                        pushOutCircle(prop.x + off * c, prop.z - off * s, pr)
+                    }
+                    PropKind.ROCK -> pushOutCircle(prop.x, prop.z, 0.92f * prop.scale)
+                    PropKind.OAK_TREE,
+                    PropKind.PINE_TREE,
+                    PropKind.BIRCH_TREE,
+                    PropKind.MAPLE_TREE,
+                    PropKind.PALM_TREE,
+                    PropKind.CRYSTAL,
+                    PropKind.LAMP_POST,
+                    PropKind.BUSH,
+                    PropKind.GRASS_TUFT,
+                    PropKind.FLOWER,
+                    PropKind.PROP_CRATE,
+                    PropKind.PROP_BARREL,
+                    PropKind.PROP_BARREL_DARK,
+                    PropKind.PROP_CAMPFIRE,
+                    PropKind.PROP_COOKING_SPIT,
+                    PropKind.PROP_BUCKET,
+                    PropKind.PROP_TUB,
+                    PropKind.PROP_TROUGH,
+                    PropKind.PROP_STOOL,
+                    PropKind.PROP_SACK_OPEN,
+                    PropKind.PROP_SACK_TIED,
+                    PropKind.PROP_FIREWOOD,
+                    PropKind.PROP_FENCE_SNOW,
+                    PropKind.PROP_PICKET_SNOW,
+                    PropKind.NATURE_FERN,
+                    PropKind.NATURE_HOSTA,
+                    PropKind.NATURE_SUCCULENT,
+                    PropKind.NATURE_REED,
+                    PropKind.NATURE_MUSHROOM,
+                    PropKind.NATURE_MUSHROOM_LAVENDER -> Unit
+                }
+            }
+            outPos[0] = x
+            outPos[1] = z
+            TerrainMath.resolveWallGridCollision(currentZone, outPos, radius)
+            x = outPos[0]
+            z = outPos[1]
+        }
+        outPos[0] = x
+        outPos[1] = z
     }
 
     private fun damageHero(dmg: Int) {
@@ -1103,7 +1648,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 if (d < 1.25f) {
                     audio.playGold()
                     spawnPopup("+${drop.goldAmount} ذهب", drop.x, drop.y + 1.8f, drop.z, 0xFFF5C451, false)
-                    callbacks?.onGoldLooted(drop.goldAmount, drop.hasItemDrop)
+                    callbacks?.onGoldLooted(drop.goldAmount, drop.droppedRarity)
                 }
                 it.remove()
             }
@@ -1195,7 +1740,9 @@ class GameWorldSimulation(private val audio: GameAudio) {
     }
 
     private fun findNearestAliveMonster(maxDist: Float): MonsterEntity? {
-        return monsters.filter { it.alive }
+        return monsters.filter {
+            it.alive && (currentZone != ZoneId.ROMINA_DUNGEON || it.dungeonFloor == currentDungeonFloor)
+        }
             .minByOrNull { dist(heroX, heroZ, it.x, it.z) }
             ?.takeIf { dist(heroX, heroZ, it.x, it.z) <= maxDist }
     }

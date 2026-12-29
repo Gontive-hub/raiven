@@ -1,0 +1,930 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Diamond
+import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.data.local.HeroSave
+import com.example.data.local.InventoryItem
+import com.example.data.local.QuestProgressEntity
+import com.example.game.EquipSlot
+import com.example.game.ItemRarity
+import com.example.game.ZoneId
+import com.example.ui.theme.ArcaneCyan
+import com.example.ui.theme.CrimsonHp
+import com.example.ui.theme.HudNight
+import com.example.ui.theme.SunGold
+import com.example.ui.theme.SunGoldBright
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.viewmodel.ComputedStats
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+private const val FRAME_ASPECT = 496f / 1054f
+private const val TAB_WIDTH_FRAC = 0.1552f
+private const val BAG_PAGE_SIZE = 16
+private const val BAG_PAGE_COUNT = 4
+
+enum class InventoryFrameTab(val index: Int, val iconRes: Int, val tag: String) {
+    BAG(0, R.drawable.inv_tab_bag, "inv_tab_bag"),
+    COMBAT(1, R.drawable.inv_tab_swords, "inv_tab_combat"),
+    SKILLS(2, R.drawable.inv_tab_skills, "inv_tab_skills"),
+    QUESTS(3, R.drawable.inv_tab_quests, "inv_tab_quests")
+}
+
+private data class FracRect(val left: Float, val top: Float, val w: Float, val h: Float)
+
+// Measured pixel-accurately from inv_frame_main.jpg (496 x 1054)
+private val SLOT_RECT_HELM = FracRect(0.4194f, 0.0712f, 0.1552f, 0.0731f)
+private val SLOT_RECT_WEAPON = FracRect(0.1573f, 0.1954f, 0.1492f, 0.1176f)
+private val SLOT_RECT_ARMOR = FracRect(0.4194f, 0.2353f, 0.1552f, 0.0731f)
+private val SLOT_RECT_RING = FracRect(0.2016f, 0.3321f, 0.1391f, 0.0636f)
+private val LOCKED_DECO_SLOTS = listOf(
+    FracRect(0.2016f, 0.1129f, 0.1391f, 0.0636f), // secondary helm
+    FracRect(0.6532f, 0.1129f, 0.1391f, 0.0636f), // extra ring
+    FracRect(0.6875f, 0.1954f, 0.1492f, 0.1176f), // shield
+    FracRect(0.4194f, 0.3748f, 0.1552f, 0.0731f), // boots
+    FracRect(0.6532f, 0.3321f, 0.1391f, 0.0636f)  // extra ring 2
+)
+
+private val BAG_COL_X = floatArrayOf(0.1149f, 0.3206f, 0.5262f, 0.7339f)
+private val BAG_COL_W = floatArrayOf(0.1472f, 0.1492f, 0.1492f, 0.1472f)
+private val BAG_ROW_Y = floatArrayOf(0.5114f, 0.6072f, 0.7030f, 0.7979f)
+private val BAG_ROW_H = floatArrayOf(0.0693f, 0.0693f, 0.0693f, 0.0702f)
+private val BAG_GRID_BOUNDS = FracRect(0.1149f, 0.5114f, 0.7661f, 0.3567f)
+private val PAPER_DOLL_BOUNDS = FracRect(0.0927f, 0.0626f, 0.8145f, 0.4004f)
+
+private val ARROW_PREV_RECT = FracRect(0.1048f, 0.8861f, 0.1815f, 0.0465f)
+private val ARROW_NEXT_RECT = FracRect(0.7097f, 0.8861f, 0.1815f, 0.0465f)
+private val PAGE_DOT_RECTS = listOf(
+    FracRect(0.3528f, 0.8966f, 0.0565f, 0.0266f),
+    FracRect(0.4294f, 0.8966f, 0.0565f, 0.0266f),
+    FracRect(0.5060f, 0.8966f, 0.0565f, 0.0266f),
+    FracRect(0.5827f, 0.8966f, 0.0565f, 0.0266f)
+)
+private val GOLD_BAR_RECT = FracRect(0.4153f, 0.9564f, 0.2379f, 0.0304f)
+private val BLANK_TOP_RECT = FracRect(0.0927f, 0.0626f, 0.8145f, 0.4004f)
+private val BLANK_BOTTOM_RECT = FracRect(0.0927f, 0.4972f, 0.8145f, 0.4345f)
+
+private fun slotVector(slot: EquipSlot): ImageVector = when (slot) {
+    EquipSlot.WEAPON -> Icons.Default.AutoAwesome
+    EquipSlot.ARMOR -> Icons.Default.Security
+    EquipSlot.HELM -> Icons.Default.MilitaryTech
+    EquipSlot.RING -> Icons.Default.Diamond
+}
+
+@Composable
+fun OrnateInventoryOverlay(
+    initialTab: InventoryFrameTab,
+    hero: HeroSave,
+    stats: ComputedStats,
+    inventory: List<InventoryItem>,
+    quests: List<QuestProgressEntity>,
+    onClose: () -> Unit,
+    onEquipItem: (InventoryItem) -> Unit,
+    onSellItem: (InventoryItem) -> Unit,
+    onAcceptQuest: (String) -> Unit,
+    onClaimQuest: (String) -> Unit,
+    onUpgradeSkill: (Int) -> Unit,
+    onEnhanceWeapon: () -> Unit,
+    onTravelToZone: (ZoneId) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onClose)
+
+    var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
+    var currentPage by remember { mutableIntStateOf(0) }
+    var selectedItem by remember(inventory) { mutableStateOf<InventoryItem?>(null) }
+    var infoBanner by remember { mutableStateOf<String?>(null) }
+    val lockedMsg = stringResource(R.string.inv_slot_locked)
+
+    val equippedBySlot = remember(inventory) {
+        inventory.filter { it.isEquipped }.associateBy { EquipSlot.fromId(it.slotId) }
+    }
+    val bagItems = remember(inventory) {
+        inventory.filter { !it.isEquipped }
+    }
+
+    // Drag-and-drop state
+    var draggedItem by remember { mutableStateOf<InventoryItem?>(null) }
+    var dragFingerRoot by remember { mutableStateOf(Offset.Zero) }
+    var frameRootTopLeft by remember { mutableStateOf(Offset.Zero) }
+    var paperDollDropRect by remember { mutableStateOf(Rect.Zero) }
+    var bagDropRect by remember { mutableStateOf(Rect.Zero) }
+    val slotDropRects = remember { mutableStateMapOf<EquipSlot, Rect>() }
+    val density = LocalDensity.current
+
+    fun finishDrag() {
+        val item = draggedItem
+        val pos = dragFingerRoot
+        if (item != null) {
+            val targetSlot = EquipSlot.fromId(item.slotId)
+            val slotRect = slotDropRects[targetSlot]
+            if (!item.isEquipped) {
+                if (slotRect?.contains(pos) == true || paperDollDropRect.contains(pos)) {
+                    onEquipItem(item)
+                    selectedItem = item.copy(isEquipped = true)
+                    infoBanner = null
+                }
+            } else if (bagDropRect.contains(pos)) {
+                onEquipItem(item)
+                selectedItem = item.copy(isEquipped = false)
+                infoBanner = null
+            }
+        }
+        draggedItem = null
+        dragFingerRoot = Offset.Zero
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xD408080A))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClose
+            )
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            val totalWidthFactor = 1f + TAB_WIDTH_FRAC + 0.03f
+            val maxFrameH = (maxHeight - 10.dp).coerceAtLeast(260.dp)
+            val maxWFromH = maxFrameH * FRAME_ASPECT
+            val maxWFromW = (maxWidth - 8.dp) / totalWidthFactor
+            val frameW = minOf(maxWFromH, maxWFromW)
+            val frameH = frameW / FRAME_ASPECT
+            val tabW = frameW * TAB_WIDTH_FRAC
+
+            // Force LTR for the outer shell so the 4 ornate tabs sit cleanly on the physical RIGHT edge
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Box(
+                    modifier = Modifier
+                        .width(frameW + tabW + 4.dp)
+                        .height(frameH)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
+                ) {
+                    // Main ornate stone & bronze frame
+                    Box(
+                        modifier = Modifier
+                            .width(frameW)
+                            .height(frameH)
+                            .align(Alignment.TopStart)
+                            .onGloballyPositioned { frameRootTopLeft = it.boundsInRoot().topLeft }
+                    ) {
+                        val bgRes = if (activeTab == InventoryFrameTab.BAG) {
+                            R.drawable.inv_frame_main
+                        } else {
+                            R.drawable.inv_frame_blank
+                        }
+                        Image(
+                            painter = painterResource(id = bgRes),
+                            contentDescription = stringResource(R.string.inv_title),
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        // Close button tucked cleanly at top-left bronze corner
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .zIndex(12f)
+                                .testTag("close_panel_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xDD1A1713))
+                                    .border(1.3.dp, BronzeBorderBright, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.btn_close),
+                                    tint = BronzeText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        // Content Layer: keep positionedFrac strictly in physical LTR coords matching the image pixel map,
+                        // and apply RTL strictly inside text/content sections.
+                        when (activeTab) {
+                            InventoryFrameTab.BAG -> {
+                                BagTabOverlay(
+                                    frameW = frameW,
+                                    frameH = frameH,
+                                    equippedBySlot = equippedBySlot,
+                                    bagItems = bagItems,
+                                    currentPage = currentPage,
+                                    selectedItem = selectedItem,
+                                    draggedItem = draggedItem,
+                                    dragFingerRoot = dragFingerRoot,
+                                    slotDropRects = slotDropRects,
+                                    onPaperDollPositioned = { paperDollDropRect = it },
+                                    onBagPositioned = { bagDropRect = it },
+                                    onSlotPositioned = { s, r -> slotDropRects[s] = r },
+                                    onSelectItem = { item ->
+                                        infoBanner = null
+                                        if (item != null && selectedItem?.id == item.id) {
+                                            // Double tap equips/unequips immediately!
+                                            onEquipItem(item)
+                                            selectedItem = item.copy(isEquipped = !item.isEquipped)
+                                        } else {
+                                            selectedItem = item
+                                        }
+                                    },
+                                    onLockedTap = {
+                                        selectedItem = null
+                                        infoBanner = lockedMsg
+                                    },
+                                    onPageChange = { currentPage = it.coerceIn(0, BAG_PAGE_COUNT - 1) },
+                                    onDragStart = { item, origin ->
+                                        draggedItem = item
+                                        dragFingerRoot = origin
+                                        selectedItem = item
+                                        infoBanner = null
+                                    },
+                                    onDragDelta = { dragFingerRoot += it },
+                                    onDragEnd = { finishDrag() }
+                                )
+                            }
+                            InventoryFrameTab.COMBAT -> {
+                                Box(modifier = Modifier.positionedFrac(frameW, frameH, BLANK_TOP_RECT)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        OrnateCombatTopSection(hero = hero, stats = stats)
+                                    }
+                                }
+                                Box(modifier = Modifier.positionedFrac(frameW, frameH, BLANK_BOTTOM_RECT)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        OrnateCombatBottomSection(
+                                            hero = hero,
+                                            inventory = inventory,
+                                            onEnhanceWeapon = onEnhanceWeapon
+                                        )
+                                    }
+                                }
+                            }
+                            InventoryFrameTab.SKILLS -> {
+                                Box(modifier = Modifier.positionedFrac(frameW, frameH, BLANK_TOP_RECT)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        OrnateSkillsTopSection(hero = hero)
+                                    }
+                                }
+                                Box(modifier = Modifier.positionedFrac(frameW, frameH, BLANK_BOTTOM_RECT)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        OrnateSkillsBottomSection(hero = hero, onUpgradeSkill = onUpgradeSkill)
+                                    }
+                                }
+                            }
+                            InventoryFrameTab.QUESTS -> {
+                                Box(modifier = Modifier.positionedFrac(frameW, frameH, BLANK_TOP_RECT)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        OrnateQuestsTopSection(hero = hero, quests = quests)
+                                    }
+                                }
+                                Box(modifier = Modifier.positionedFrac(frameW, frameH, BLANK_BOTTOM_RECT)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        OrnateQuestsBottomSection(
+                                            quests = quests,
+                                            onAcceptQuest = onAcceptQuest,
+                                            onClaimQuest = onClaimQuest,
+                                            onTravelToZone = onTravelToZone
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Always-synced Gold Counter inside the bottom ornate bronze coin frame
+                        Box(
+                            modifier = Modifier.positionedFrac(frameW, frameH, GOLD_BAR_RECT),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${hero.gold}",
+                                color = SunGoldBright,
+                                fontSize = (frameW.value * 0.044f).coerceIn(11f, 16f).sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+
+                        // Floating Selected Item Action Sheet (only inside Bag tab when user taps an item or locked slot)
+                        val selItem = selectedItem
+                        if (activeTab == InventoryFrameTab.BAG && (selItem != null || infoBanner != null)) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = frameW * 0.085f, vertical = frameH * 0.052f)
+                                        .zIndex(15f)
+                                ) {
+                                    if (selItem != null) {
+                                        ItemQuickActionCard(
+                                            item = selItem,
+                                            onEquipToggle = {
+                                                onEquipItem(selItem)
+                                                selectedItem = selItem.copy(isEquipped = !selItem.isEquipped)
+                                            },
+                                            onSell = {
+                                                onSellItem(selItem)
+                                                selectedItem = null
+                                            },
+                                            onDismiss = { selectedItem = null }
+                                        )
+                                    } else if (infoBanner != null) {
+                                        Surface(
+                                            color = StoneCardElevated,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, BronzeBorder),
+                                            modifier = Modifier.clickable { infoBanner = null }
+                                        ) {
+                                            Text(
+                                                text = infoBanner ?: "",
+                                                color = BronzeText,
+                                                fontSize = 11.sp,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Floating drag ghost preview following finger
+                        val ghost = draggedItem
+                        if (ghost != null) {
+                            val ghostRarity = ItemRarity.fromId(ghost.rarityId)
+                            val ghostSlot = EquipSlot.fromId(ghost.slotId)
+                            val halfPx = with(density) { 24.dp.toPx() }
+                            val relX = (dragFingerRoot.x - frameRootTopLeft.x - halfPx).roundToInt()
+                            val relY = (dragFingerRoot.y - frameRootTopLeft.y - halfPx).roundToInt()
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(20f)
+                                    .absoluteOffset { IntOffset(relX, relY) }
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xEE1E1A15))
+                                    .border(2.dp, ghostRarity.color, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    slotVector(ghostSlot),
+                                    contentDescription = ghost.nameAr,
+                                    tint = ghostRarity.color,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // 4 Right-Side Ornate Vertical Tabs (Backpack, Crossed Swords, Shield+Fist+Star Abilities, Scroll Quests)
+                    val tabTops = floatArrayOf(0.1025f, 0.1926f, 0.2837f, 0.3748f)
+                    val tabHeights = floatArrayOf(0.0759f, 0.0769f, 0.0759f, 0.0759f)
+                    InventoryFrameTab.entries.forEach { tab ->
+                        val isActive = activeTab == tab
+                        val popOffset = if (isActive) 3.dp else 0.dp
+                        val scale by animateFloatAsState(if (isActive) 1.04f else 1f, label = "tabScale")
+                        val glowColor by animateColorAsState(
+                            targetValue = if (isActive) Color(0xFFFFB74D) else Color.Transparent,
+                            label = "tabGlow"
+                        )
+                        val showSkillDot = tab == InventoryFrameTab.SKILLS && hero.skillPoints > 0
+
+                        Box(
+                            modifier = Modifier
+                                .absoluteOffset(x = frameW - 1.dp + popOffset, y = frameH * tabTops[tab.index])
+                                .width(tabW)
+                                .height(frameH * tabHeights[tab.index])
+                                .scale(scale)
+                                .zIndex(if (isActive) 10f else 2f)
+                                .clickable {
+                                    activeTab = tab
+                                    selectedItem = null
+                                    infoBanner = null
+                                }
+                                .testTag(tab.tag)
+                        ) {
+                            Image(
+                                painter = painterResource(id = tab.iconRes),
+                                contentDescription = when (tab) {
+                                    InventoryFrameTab.BAG -> stringResource(R.string.inv_tab_bag)
+                                    InventoryFrameTab.COMBAT -> stringResource(R.string.inv_tab_combat)
+                                    InventoryFrameTab.SKILLS -> stringResource(R.string.inv_tab_skills)
+                                    InventoryFrameTab.QUESTS -> stringResource(R.string.inv_tab_quests)
+                                },
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            // Mute baked amber glow on tab 0 when inactive, illuminate active tab identically!
+                            if (!isActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(if (tab == InventoryFrameTab.BAG) Color(0x781A1815) else Color(0x380E0C0A))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color(0x44FFAE42), Color(0x22FFD27D), Color(0x00000000))
+                                            )
+                                        )
+                                        .border(2.dp, glowColor, RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                                )
+                            }
+                            if (showSkillDot) {
+                                Surface(
+                                    color = SunGoldBright,
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.dp, HudNight),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 2.dp, end = 2.dp)
+                                        .size(16.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${hero.skillPoints}",
+                                            color = HudNight,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BagTabOverlay(
+    frameW: Dp,
+    frameH: Dp,
+    equippedBySlot: Map<EquipSlot, InventoryItem>,
+    bagItems: List<InventoryItem>,
+    currentPage: Int,
+    selectedItem: InventoryItem?,
+    draggedItem: InventoryItem?,
+    dragFingerRoot: Offset,
+    slotDropRects: Map<EquipSlot, Rect>,
+    onPaperDollPositioned: (Rect) -> Unit,
+    onBagPositioned: (Rect) -> Unit,
+    onSlotPositioned: (EquipSlot, Rect) -> Unit,
+    onSelectItem: (InventoryItem?) -> Unit,
+    onLockedTap: () -> Unit,
+    onPageChange: (Int) -> Unit,
+    onDragStart: (InventoryItem, Offset) -> Unit,
+    onDragDelta: (Offset) -> Unit,
+    onDragEnd: () -> Unit
+) {
+    val isDraggingBag = draggedItem != null && !draggedItem.isEquipped
+    val isDraggingEquipped = draggedItem != null && draggedItem.isEquipped
+    val draggedSlot = draggedItem?.let { EquipSlot.fromId(it.slotId) }
+
+    // Paper-doll drop region
+    Box(
+        modifier = Modifier
+            .positionedFrac(frameW, frameH, PAPER_DOLL_BOUNDS)
+            .onGloballyPositioned { onPaperDollPositioned(it.boundsInRoot()) }
+    )
+
+    // 4 Active Equipment Slots mapped cleanly onto the exact carved frames
+    val activeSlots = listOf(
+        EquipSlot.HELM to SLOT_RECT_HELM,
+        EquipSlot.WEAPON to SLOT_RECT_WEAPON,
+        EquipSlot.ARMOR to SLOT_RECT_ARMOR,
+        EquipSlot.RING to SLOT_RECT_RING
+    )
+    activeSlots.forEach { (slot, rect) ->
+        val item = equippedBySlot[slot]
+        val isHovered = isDraggingBag && draggedSlot == slot && slotDropRects[slot]?.contains(dragFingerRoot) == true
+        OrnateSlotOverlay(
+            rect = rect,
+            frameW = frameW,
+            frameH = frameH,
+            item = item,
+            slotHint = slot,
+            isSelected = item != null && selectedItem?.id == item.id,
+            isDropTarget = isDraggingBag && draggedSlot == slot,
+            isHovered = isHovered,
+            isBeingDragged = item != null && draggedItem?.id == item.id,
+            testTag = "equipped_slot_${slot.id}",
+            onPositioned = { onSlotPositioned(slot, it) },
+            onTap = { onSelectItem(item) },
+            onDragStart = onDragStart,
+            onDragDelta = onDragDelta,
+            onDragEnd = onDragEnd
+        )
+    }
+
+    // 5 Decorative / Future equipment slots (tap shows clean localized hint)
+    LOCKED_DECO_SLOTS.forEachIndexed { idx, rect ->
+        Box(
+            modifier = Modifier
+                .positionedFrac(frameW, frameH, rect)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onLockedTap
+                )
+                .testTag("locked_slot_$idx")
+        )
+    }
+
+    // Bag drop region
+    Box(
+        modifier = Modifier
+            .positionedFrac(frameW, frameH, BAG_GRID_BOUNDS)
+            .onGloballyPositioned { onBagPositioned(it.boundsInRoot()) }
+            .then(
+                if (isDraggingEquipped) {
+                    Modifier.border(1.5.dp, ArcaneCyan.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                } else Modifier
+            )
+    )
+
+    // 4x4 Bag Grid (16 slots per page across 4 pages = 64 total slots)
+    val pageStart = currentPage * BAG_PAGE_SIZE
+    for (row in 0..3) {
+        for (col in 0..3) {
+            val localIdx = row * 4 + col
+            val item = bagItems.getOrNull(pageStart + localIdx)
+            val rect = FracRect(BAG_COL_X[col], BAG_ROW_Y[row], BAG_COL_W[col], BAG_ROW_H[row])
+            OrnateSlotOverlay(
+                rect = rect,
+                frameW = frameW,
+                frameH = frameH,
+                item = item,
+                slotHint = item?.let { EquipSlot.fromId(it.slotId) },
+                isSelected = item != null && selectedItem?.id == item.id,
+                isDropTarget = false,
+                isHovered = false,
+                isBeingDragged = item != null && draggedItem?.id == item.id,
+                testTag = if (item != null) "bag_slot_item_${item.id}" else "bag_slot_${pageStart + localIdx}",
+                onPositioned = {},
+                onTap = { onSelectItem(item) },
+                onDragStart = onDragStart,
+                onDragDelta = onDragDelta,
+                onDragEnd = onDragEnd
+            )
+        }
+    }
+
+    // Pagination Previous / Next arrows + 4 clickable Hexagonal Gem Dots
+    Box(
+        modifier = Modifier
+            .positionedFrac(frameW, frameH, ARROW_PREV_RECT)
+            .clickable { onPageChange(currentPage - 1) }
+            .testTag("bag_page_prev")
+    )
+    Box(
+        modifier = Modifier
+            .positionedFrac(frameW, frameH, ARROW_NEXT_RECT)
+            .clickable { onPageChange(currentPage + 1) }
+            .testTag("bag_page_next")
+    )
+    PAGE_DOT_RECTS.forEachIndexed { idx, rect ->
+        val isSelectedPage = currentPage == idx
+        Box(
+            modifier = Modifier
+                .positionedFrac(frameW, frameH, rect)
+                .clickable { onPageChange(idx) }
+                .testTag("bag_page_dot_$idx"),
+            contentAlignment = Alignment.Center
+        ) {
+            // Paint crisp hexagonal gem so the glowing amber indicator dynamically follows the active page!
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val r = size.minDimension * 0.44f
+                val hex = Path().apply {
+                    for (k in 0..5) {
+                        val a = Math.toRadians((60 * k - 30).toDouble())
+                        val px = cx + (r * cos(a)).toFloat()
+                        val py = cy + (r * sin(a)).toFloat()
+                        if (k == 0) moveTo(px, py) else lineTo(px, py)
+                    }
+                    close()
+                }
+                // Mask underlying baked glow cleanly before drawing active/inactive gem
+                drawCircle(Color(0xFF1C1A17), radius = size.minDimension * 0.54f, center = Offset(cx, cy))
+                if (isSelectedPage) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(Color(0xAAFFB74D), Color.Transparent),
+                            center = Offset(cx, cy),
+                            radius = size.minDimension * 0.62f
+                        ),
+                        center = Offset(cx, cy),
+                        radius = size.minDimension * 0.62f
+                    )
+                    drawPath(hex, color = Color(0xFFFFB74D))
+                    drawCircle(Color(0xFFFFEEAA), radius = r * 0.35f, center = Offset(cx, cy))
+                } else {
+                    drawPath(hex, color = Color(0xFF665E52))
+                    drawCircle(Color(0xFF3E3830), radius = r * 0.46f, center = Offset(cx, cy))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrnateSlotOverlay(
+    rect: FracRect,
+    frameW: Dp,
+    frameH: Dp,
+    item: InventoryItem?,
+    slotHint: EquipSlot?,
+    isSelected: Boolean,
+    isDropTarget: Boolean,
+    isHovered: Boolean,
+    isBeingDragged: Boolean,
+    testTag: String,
+    onPositioned: (Rect) -> Unit,
+    onTap: () -> Unit,
+    onDragStart: (InventoryItem, Offset) -> Unit,
+    onDragDelta: (Offset) -> Unit,
+    onDragEnd: () -> Unit
+) {
+    val rarity = item?.let { ItemRarity.fromId(it.rarityId) }
+    var cellTopLeft by remember { mutableStateOf(Offset.Zero) }
+    val scale by animateFloatAsState(if (isHovered) 1.08f else 1f, label = "ornateSlotScale")
+
+    Box(
+        modifier = Modifier
+            .positionedFrac(frameW, frameH, rect)
+            .scale(scale)
+            .alpha(if (isBeingDragged) 0.32f else 1f)
+            .onGloballyPositioned {
+                val r = it.boundsInRoot()
+                cellTopLeft = r.topLeft
+                onPositioned(r)
+            }
+            .then(
+                when {
+                    isHovered || isSelected -> Modifier.border(1.8.dp, SunGoldBright, RoundedCornerShape(4.dp))
+                    isDropTarget -> Modifier.border(1.5.dp, ArcaneCyan, RoundedCornerShape(4.dp))
+                    else -> Modifier
+                }
+            )
+            .clickable(enabled = item != null, onClick = onTap)
+            .pointerInput(item) {
+                if (item == null) return@pointerInput
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { localPos -> onDragStart(item, cellTopLeft + localPos) },
+                    onDragEnd = onDragEnd,
+                    onDragCancel = onDragEnd,
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        onDragDelta(dragAmount)
+                    }
+                )
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        if (item != null && rarity != null && slotHint != null) {
+            // Subtle dark stone backing + rarity aura so the equipped item replaces the carved placeholder cleanly
+            Box(
+                modifier = Modifier
+                    .fillMaxSize(0.86f)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(
+                        Brush.radialGradient(
+                            listOf(rarity.color.copy(alpha = 0.28f), Color(0xEE181511))
+                        )
+                    )
+                    .border(1.dp, rarity.color.copy(alpha = 0.85f), RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    slotVector(slotHint),
+                    contentDescription = item.nameAr,
+                    tint = rarity.color,
+                    modifier = Modifier.size((frameW.value * 0.075f).coerceIn(18f, 30f).dp)
+                )
+                if (item.enhanceLevel > 0) {
+                    Text(
+                        text = "+${item.enhanceLevel}",
+                        color = SunGoldBright,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 2.dp, top = 0.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemQuickActionCard(
+    item: InventoryItem,
+    onEquipToggle: () -> Unit,
+    onSell: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val rarity = ItemRarity.fromId(item.rarityId)
+    val slot = EquipSlot.fromId(item.slotId)
+    val plusText = if (item.enhanceLevel > 0) " +${item.enhanceLevel}" else ""
+    val bonusStr = buildList {
+        if (item.atkBonus > 0) add("+${item.atkBonus + item.enhanceLevel * if (slot == EquipSlot.WEAPON) 5 else 2} هجوم")
+        if (item.defBonus > 0) add("+${item.defBonus + item.enhanceLevel * 2} دفاع")
+        if (item.hpBonus > 0) add("+${item.hpBonus + item.enhanceLevel * 12} صحة")
+    }.joinToString(" • ")
+
+    Surface(
+        color = StoneCardElevated,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.4.dp, rarity.color.copy(alpha = 0.85f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(0xFF14110E))
+                        .border(1.dp, rarity.color, RoundedCornerShape(7.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(slotVector(slot), contentDescription = slot.nameAr, tint = rarity.color, modifier = Modifier.size(18.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${item.nameAr}$plusText",
+                        color = rarity.color,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${slot.nameAr} • ${rarity.nameAr} • $bonusStr",
+                        color = TextSecondary,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.btn_close), tint = TextMuted, modifier = Modifier.size(16.dp))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(
+                    onClick = onEquipToggle,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (item.isEquipped) Color(0xFF474139) else BronzeBorderBright,
+                        contentColor = if (item.isEquipped) TextPrimary else HudNight
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(32.dp)
+                        .testTag("equip_item_${item.id}")
+                ) {
+                    Text(
+                        text = if (item.isEquipped) stringResource(R.string.inv_unequip) else stringResource(R.string.inv_equip),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (!item.isEquipped) {
+                    OutlinedButton(
+                        onClick = onSell,
+                        border = BorderStroke(1.dp, CrimsonHp.copy(alpha = 0.75f)),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .testTag("sell_item_${item.id}")
+                    ) {
+                        Icon(Icons.Default.Star, contentDescription = null, tint = SunGold, modifier = Modifier.size(12.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text("${item.value}", color = SunGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun Modifier.positionedFrac(frameW: Dp, frameH: Dp, rect: FracRect): Modifier = this
+    .absoluteOffset(x = frameW * rect.left, y = frameH * rect.top)
+    .width(frameW * rect.w)
+    .height(frameH * rect.h)
