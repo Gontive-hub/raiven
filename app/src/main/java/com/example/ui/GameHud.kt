@@ -1,6 +1,9 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -10,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -37,7 +43,6 @@ import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -65,11 +70,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -88,10 +97,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.HeroSave
+import com.example.data.local.InventoryItem
 import com.example.game.GameCatalog
 import com.example.game.GamePanel
 import com.example.game.HeroClass
 import com.example.game.HudSnapshot
+import com.example.game.QUICK_SLOT_COUNT
 import com.example.ui.theme.ArcaneBlue
 import com.example.ui.theme.ArcaneCyan
 import com.example.ui.theme.CrimsonHp
@@ -123,14 +134,18 @@ fun GameHudOverlay(
     onCycleTarget: () -> Unit,
     onToggleAutoHunt: () -> Unit,
     onToggleMount: () -> Unit,
-    onUseHpPotion: () -> Unit,
-    onUseMpPotion: () -> Unit,
     onOpenPanel: (GamePanel) -> Unit,
     onInteractNpc: () -> Unit,
     onEnterPortal: () -> Unit,
     onToggleMute: () -> Unit,
     onReturnToMenu: () -> Unit,
     onRespawn: () -> Unit,
+    inventory: List<InventoryItem> = emptyList(),
+    quickSlots: List<String?> = List(QUICK_SLOT_COUNT) { null },
+    onQuickSlotClick: (Int) -> Unit = {},
+    onQuickSlotLongClick: (Int) -> Unit = {},
+    onHarvestHerb: () -> Unit = {},
+    onMineCrystal: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val heroClass = HeroClass.fromId(hero.heroClassId)
@@ -147,6 +162,113 @@ fun GameHudOverlay(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopStart
             ) {
+                // Live world Herb Nodes rendered with the exact extracted plant PNGs
+                snapshot.herbMarkers.forEach { hm ->
+                    val res = herbDrawableRes(hm.herbId)
+                    if (res != null) {
+                        key("herb_${hm.uid}") {
+                            val px = (hm.screenX * fullW).roundToInt()
+                            val py = (hm.screenY * fullH).roundToInt()
+                            val sz = (44f * hm.scale).coerceIn(22f, 56f).dp
+                            Box(
+                                modifier = Modifier
+                                    .layout { measurable, constraints ->
+                                        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                                        layout(0, 0) {
+                                            placeable.place(px - placeable.width / 2, py - placeable.height)
+                                        }
+                                    }
+                                    .then(if (hm.isNearby) Modifier.clickable { onHarvestHerb() } else Modifier),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (hm.isNearby) {
+                                        Text(
+                                            text = hm.nameAr,
+                                            color = Color(0xFF86EFAC),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1f), 3f))
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sz)
+                                            .then(
+                                                if (hm.isNearby) {
+                                                    Modifier.border(1.5.dp, Color(0xCC4ADE80), CircleShape)
+                                                        .background(Color(0x4422C55E), CircleShape)
+                                                } else Modifier
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = res),
+                                            contentDescription = hm.nameAr,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize(0.92f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Live world mineable Crystal Veins rendered with extracted crystal PNGs
+                snapshot.crystalMarkers.forEach { cm ->
+                    val res = crystalDrawableRes(cm.crystalId)
+                    if (res != null) {
+                        key("crys_${cm.uid}") {
+                            val px = (cm.screenX * fullW).roundToInt()
+                            val py = (cm.screenY * fullH).roundToInt()
+                            val sz = (48f * cm.scale).coerceIn(24f, 60f).dp
+                            Box(
+                                modifier = Modifier
+                                    .layout { measurable, constraints ->
+                                        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                                        layout(0, 0) {
+                                            placeable.place(px - placeable.width / 2, py - placeable.height)
+                                        }
+                                    }
+                                    .then(if (cm.isNearby) Modifier.clickable { onMineCrystal() } else Modifier),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (cm.isNearby) {
+                                        Text(
+                                            text = "${cm.nameAr} (م.${cm.requiredLevel})",
+                                            color = Color(0xFF7DD3FC),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1f), 3f))
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sz)
+                                            .then(
+                                                if (cm.isNearby) {
+                                                    Modifier
+                                                        .border(1.5.dp, Color(0xCC38BDF8), CircleShape)
+                                                        .background(Color(0x440EA5E9), CircleShape)
+                                                } else Modifier
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = res),
+                                            contentDescription = cm.nameAr,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize(0.92f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 snapshot.worldLabels.forEach { label ->
                     key(label.id) {
                         val px = (label.screenX * fullW).roundToInt()
@@ -294,7 +416,11 @@ fun GameHudOverlay(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            // Top bar: Hero status + Target HP + Minimap Radar
+            val isWideScreen = this@BoxWithConstraints.maxWidth >= 560.dp
+            val isCompactLandscape = this@BoxWithConstraints.maxHeight < 520.dp
+            val hudArtIconSize = if (isCompactLandscape) 46.dp else 54.dp
+
+            // Top bar: Ornate Hero Status Bar + custom quick icons underneath (RIGHT in RTL) & Minimap Radar (LEFT in RTL)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -302,80 +428,119 @@ fun GameHudOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                // Hero Status Card (Start = Right in RTL)
-                Surface(
-                    color = HudNightGlass,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, HudBorder),
-                    modifier = Modifier.width(218.dp)
+                // Hero Status Bar + Shop/Bag/Quests/Mount icons directly underneath (Start = Right in RTL)
+                Column(
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.BottomCenter) {
-                            Image(
-                                painter = painterResource(id = classPortraitRes(heroClass)),
-                                contentDescription = hero.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .border(2.dp, heroClass.accentColor, CircleShape)
-                            )
-                            Surface(
-                                color = SunGold,
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = "${hero.level}",
-                                    color = HudNight,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 5.dp)
-                                )
-                            }
+                    OrnateHeroStatusBar(
+                        hero = hero,
+                        stats = stats,
+                        heroClass = heroClass,
+                        barWidth = when {
+                            isCompactLandscape -> 222.dp
+                            isWideScreen -> 264.dp
+                            else -> 242.dp
                         }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = hero.name,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Star, contentDescription = null, tint = SunGold, modifier = Modifier.size(12.dp))
-                                    Text("${hero.gold}", color = SunGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    )
+                    // Custom fantasy icon bar underneath player status: Shop, Bag, Quests + Mount toggle
+                    Row(
+                        modifier = Modifier.padding(start = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        HudArtIconButton(
+                            drawableRes = R.drawable.ic_hud_shop,
+                            label = stringResource(R.string.hud_shop),
+                            tag = "btn_open_shop",
+                            iconSize = hudArtIconSize,
+                            onClick = { onOpenPanel(GamePanel.SHOP) }
+                        )
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            HudArtIconButton(
+                                drawableRes = R.drawable.ic_hud_bag,
+                                label = stringResource(R.string.hud_bag),
+                                tag = "btn_open_bag",
+                                iconSize = hudArtIconSize,
+                                onClick = { onOpenPanel(GamePanel.INVENTORY) }
+                            )
+                            if (hero.skillPoints > 0) {
+                                Surface(
+                                    color = SunGoldBright,
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.2.dp, HudNight),
+                                    modifier = Modifier.size(18.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${hero.skillPoints}",
+                                            color = HudNight,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
                                 }
                             }
-                            HudBar(
-                                fraction = hero.currentHp.toFloat() / stats.totalMaxHp.coerceAtLeast(1),
-                                color = CrimsonHp,
-                                label = "${hero.currentHp}/${stats.totalMaxHp}"
-                            )
-                            HudBar(
-                                fraction = hero.currentMp.toFloat() / stats.totalMaxMp.coerceAtLeast(1),
-                                color = ArcaneBlue,
-                                label = "${hero.currentMp}"
-                            )
-                            val xpNeed = GameCatalog.getXpForNextLevel(hero.level).coerceAtLeast(1)
-                            LinearProgressIndicator(
-                                progress = { (hero.xp.toFloat() / xpNeed).coerceIn(0f, 1f) },
-                                color = XpAmber,
-                                trackColor = Color(0x55000000),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                            )
+                        }
+                        HudArtIconButton(
+                            drawableRes = R.drawable.ic_hud_quests,
+                            label = stringResource(R.string.hud_quests),
+                            tag = "btn_open_quests",
+                            iconSize = hudArtIconSize,
+                            onClick = { onOpenPanel(GamePanel.QUESTS) }
+                        )
+                        SideQuickButton(
+                            icon = if (snapshot.isMounted) Icons.Default.Speed else Icons.Default.Pets,
+                            label = stringResource(if (snapshot.isMounted) R.string.hud_dismount else R.string.hud_mount),
+                            tint = if (snapshot.isMounted) EmeraldLife else SunGoldBright,
+                            tag = "mount_toggle_button",
+                            onClick = onToggleMount
+                        )
+                    }
+                    // Active Alchemy Buffs & Poison Indicator
+                    if (snapshot.isPoisoned || snapshot.activeBuffs.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (snapshot.isPoisoned) {
+                                Surface(
+                                    color = Color(0xDD14532D),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, Color(0xFF4ADE80))
+                                ) {
+                                    Text(
+                                        text = "مسموم!",
+                                        color = Color(0xFF86EFAC),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            snapshot.activeBuffs.forEach { buff ->
+                                val col = when (buff.effect) {
+                                    com.example.game.PotionEffect.STRENGTH -> Color(0xFFFF9800)
+                                    com.example.game.PotionEffect.AGILITY -> Color(0xFFFFEB3B)
+                                    com.example.game.PotionEffect.SKILL -> Color(0xFFD946EF)
+                                    else -> EmeraldLife
+                                }
+                                Surface(
+                                    color = Color(0xCC121417),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, col)
+                                ) {
+                                    Text(
+                                        text = if (buff.bonusPct > 0) "${buff.nameAr} +${buff.bonusPct}% (${buff.remainingSec.toInt()}ث)"
+                                        else "${buff.nameAr} (${buff.remainingSec.toInt()}ث)",
+                                        color = col,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -408,121 +573,52 @@ fun GameHudOverlay(
                     MinimapRadar(
                         zoneName = snapshot.currentZone.nameAr,
                         snapshot = snapshot,
+                        frameWidth = if (isCompactLandscape) 104.dp else 118.dp,
                         onClick = { onOpenPanel(GamePanel.MAP) }
                     )
                 }
             }
 
-            // Target Monster HP bar (centered below top bar)
+            // Target Monster HP bar (ornate dragon bronze frame centered at top)
+            val targetBarWidth = if (isWideScreen) {
+                (this@BoxWithConstraints.maxWidth - (if (isCompactLandscape) 356.dp else 412.dp)).coerceIn(216.dp, 316.dp)
+            } else {
+                286.dp
+            }
             AnimatedVisibility(
                 visible = snapshot.targetName != null,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 86.dp)
+                    .padding(top = if (isWideScreen) 4.dp else 166.dp)
             ) {
-                val targetColor = when (snapshot.targetLevelDiffColorKind) {
-                    3 -> Color(0xFFFF6B6B)
-                    2 -> Color(0xFFFDE047)
-                    1 -> Color(0xFF4ADE80)
-                    else -> if (snapshot.targetIsBoss) SunGoldBright else TextPrimary
-                }
-                val targetBorderColor = when (snapshot.targetLevelDiffColorKind) {
-                    3 -> Color(0xFFB71C1C)
-                    2 -> Color(0xFFFACC15)
-                    1 -> Color(0xFF22C55E)
-                    else -> if (snapshot.targetIsBoss) SunGold else CrimsonHp
-                }
-                Surface(
-                    color = HudNightGlass,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.2.dp, targetBorderColor),
-                    modifier = Modifier.width(210.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            snapshot.targetLevel?.let { lvl ->
-                                Surface(
-                                    color = targetBorderColor.copy(alpha = 0.25f),
-                                    shape = RoundedCornerShape(5.dp)
-                                ) {
-                                    Text(
-                                        text = "Lv.$lvl",
-                                        color = targetColor,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = if (snapshot.targetIsBoss) "👑 ${snapshot.targetName ?: ""}" else snapshot.targetName ?: "",
-                                color = targetColor,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        HudBar(
-                            fraction = snapshot.targetHpFraction,
-                            color = if (snapshot.targetIsBoss) SunGold else CrimsonHp,
-                            label = snapshot.targetHpText
-                        )
-                    }
-                }
-            }
-
-            // Quick Feature Buttons vertical strip on the Start (right) edge
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(contentAlignment = Alignment.TopEnd) {
-                    SideQuickButton(Icons.Default.ShoppingBag, stringResource(R.string.hud_bag), SunGold, "btn_open_bag") {
-                        onOpenPanel(GamePanel.INVENTORY)
-                    }
-                    if (hero.skillPoints > 0) {
-                        Surface(
-                            color = SunGoldBright,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, HudNight),
-                            modifier = Modifier.size(18.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "${hero.skillPoints}",
-                                    color = HudNight,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
-                }
-                SideQuickButton(Icons.Default.TaskAlt, stringResource(R.string.hud_quests), EmeraldLife, "btn_open_quests") {
-                    onOpenPanel(GamePanel.QUESTS)
-                }
-                SideQuickButton(Icons.Default.Storefront, stringResource(R.string.hud_shop), Color(0xFFFFA940), "btn_open_shop") {
-                    onOpenPanel(GamePanel.SHOP)
-                }
-                SideQuickButton(
-                    icon = if (snapshot.isMounted) Icons.Default.Speed else Icons.Default.Pets,
-                    label = stringResource(if (snapshot.isMounted) R.string.hud_dismount else R.string.hud_mount),
-                    tint = if (snapshot.isMounted) EmeraldLife else SunGoldBright,
-                    tag = "mount_toggle_button",
-                    onClick = onToggleMount
+                OrnateTargetMonsterBar(
+                    name = snapshot.targetName ?: "",
+                    level = snapshot.targetLevel,
+                    hpFraction = snapshot.targetHpFraction,
+                    hpText = snapshot.targetHpText,
+                    isBoss = snapshot.targetIsBoss,
+                    levelDiffColorKind = snapshot.targetLevelDiffColorKind,
+                    barWidth = targetBarWidth
                 )
             }
+
+            // Right-edge compact 6-slot ornate shortcut bar (Start = visual RIGHT edge in RTL)
+            HudQuickSlotsRail(
+                quickSlots = quickSlots,
+                inventory = inventory,
+                isCompactLandscape = isCompactLandscape,
+                onSlotClick = onQuickSlotClick,
+                onSlotLongClick = onQuickSlotLongClick,
+                modifier = if (isCompactLandscape) {
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 144.dp)
+                } else {
+                    Modifier.align(Alignment.CenterStart)
+                }
+            )
 
             // Toast notification banner
             AnimatedVisibility(
@@ -531,7 +627,7 @@ fun GameHudOverlay(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 148.dp)
+                    .padding(top = if (isWideScreen) 78.dp else 228.dp)
             ) {
                 Surface(
                     color = Color(0xE611223E),
@@ -547,20 +643,41 @@ fun GameHudOverlay(
                 }
             }
 
-            // Contextual Interact / Portal Button
+            // Contextual Interact / Gather Herb / Mine Crystal / Portal / Ornate NPC Talk Bar
+            val nearbyCrystalName = snapshot.nearbyCrystalName
+            val nearbyCrystalReq = snapshot.nearbyCrystalReqLevel
+            val nearbyHerbName = snapshot.nearbyHerbName
             val nearbyPortal = snapshot.nearbyPortal
             val nearbyNpc = snapshot.nearbyNpcName
-            if (nearbyPortal != null || nearbyNpc != null) {
+            if (nearbyCrystalName != null || nearbyHerbName != null || nearbyPortal != null) {
+                val (bgCol, borderCol, labelTxt, actionFn) = when {
+                    nearbyCrystalName != null -> QuadContext(
+                        Color(0xE60C4A6E),
+                        Color(0xFF38BDF8),
+                        "تعدين: $nearbyCrystalName (م.$nearbyCrystalReq)",
+                        onMineCrystal
+                    )
+                    nearbyHerbName != null -> QuadContext(
+                        Color(0xE614532D),
+                        Color(0xFF4ADE80),
+                        "جمع: $nearbyHerbName",
+                        onHarvestHerb
+                    )
+                    else -> QuadContext(
+                        Color(0xE60B4F6C),
+                        ArcaneCyan,
+                        "انتقال: ${nearbyPortal!!.labelAr}",
+                        onEnterPortal
+                    )
+                }
                 Surface(
-                    color = if (nearbyPortal != null) Color(0xE60B4F6C) else Color(0xE664440E),
+                    color = bgCol,
                     shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.5.dp, if (nearbyPortal != null) ArcaneCyan else SunGoldBright),
+                    border = BorderStroke(1.5.dp, borderCol),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 148.dp)
-                        .clickable {
-                            if (nearbyPortal != null) onEnterPortal() else onInteractNpc()
-                        }
+                        .clickable { actionFn() }
                         .testTag("interact_context_button")
                 ) {
                     Row(
@@ -575,119 +692,148 @@ fun GameHudOverlay(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = if (nearbyPortal != null) "انتقال: ${nearbyPortal.labelAr}" else "تحدث مع $nearbyNpc",
+                            text = labelTxt,
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
                 }
+            } else if (nearbyNpc != null) {
+                // Exact ornate wooden & bronze NPC Talk Bar (hud_npc_talk_bar.png: 640x202)
+                val barW = 248.dp
+                val barH = barW / (640f / 202f)
+                val talkRoleLabel = if (snapshot.nearbyNpcRole == com.example.game.NpcRole.BLACKSMITH) "متجر" else "تحدث • قبول"
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 136.dp)
+                            .width(barW)
+                            .height(barH)
+                            .clickable(onClick = onInteractNpc)
+                            .testTag("interact_context_button")
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.hud_npc_talk_bar),
+                            contentDescription = "تحدث مع $nearbyNpc",
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = barW * 0.145f, top = barH * 0.28f)
+                                .width(barW * 0.54f)
+                                .height(barH * 0.44f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = talkRoleLabel,
+                                        color = SunGoldBright,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1f), 3f))
+                                    )
+                                    Text(
+                                        text = nearbyNpc,
+                                        color = Color(0xFFFFF7E2),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1.5f), 4f))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            // Bottom Controls: Virtual Joystick (visually on LEFT) + Skill Action Cluster (visually on RIGHT)
-            // Note: because theme is RTL, use Alignment.BottomEnd for LEFT visually or keep explicit Arrangement
+            // Bottom Controls: Virtual Joystick (visually on LEFT) + Arc Skill Combat Cluster (visually on RIGHT)
+            val skills = GameCatalog.getSkillsForClass(heroClass)
+            val skillMaxCooldowns = listOf(skills[0].cooldownSec, skills[1].cooldownSec, skills[2].cooldownSec)
+
+            val autoBtn: @Composable () -> Unit = {
+                MiniCircleAction(
+                    icon = if (snapshot.isAutoHunt) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    tint = if (snapshot.isAutoHunt) EmeraldLife else SunGold,
+                    badge = if (snapshot.isAutoHunt) "تلقائي" else "آلي",
+                    tag = "btn_auto_hunt",
+                    onClick = onToggleAutoHunt
+                )
+            }
+            val targetBtn: @Composable () -> Unit = {
+                MiniCircleAction(
+                    icon = Icons.Default.CenterFocusStrong,
+                    tint = ArcaneCyan,
+                    badge = "هدف",
+                    tag = "btn_cycle_target",
+                    onClick = onCycleTarget
+                )
+            }
+            val utilityButtons: @Composable () -> Unit = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    autoBtn()
+                    targetBtn()
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp),
+                    .padding(bottom = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                // Combat Action Cluster (Start = RIGHT in RTL, natural thumb!)
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Potion + Auto + Target row
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MiniCircleAction(
-                            icon = if (snapshot.isAutoHunt) Icons.Default.Stop else Icons.Default.PlayArrow,
-                            tint = if (snapshot.isAutoHunt) EmeraldLife else SunGold,
-                            badge = if (snapshot.isAutoHunt) "تلقائي" else "آلي",
-                            tag = "btn_auto_hunt",
-                            onClick = onToggleAutoHunt
-                        )
-                        MiniCircleAction(
-                            icon = Icons.Default.CenterFocusStrong,
-                            tint = ArcaneCyan,
-                            badge = "هدف",
-                            tag = "btn_cycle_target",
-                            onClick = onCycleTarget
-                        )
-                        MiniCircleAction(
-                            icon = Icons.Default.LocalDrink,
-                            tint = CrimsonHp,
-                            badge = "${hero.potionHpCount}",
-                            tag = "btn_hp_potion",
-                            onClick = onUseHpPotion
-                        )
-                        MiniCircleAction(
-                            icon = Icons.Default.LocalDrink,
-                            tint = ArcaneBlue,
-                            badge = "${hero.potionMpCount}",
-                            tag = "btn_mp_potion",
-                            onClick = onUseMpPotion
-                        )
-                    }
-                    // Skills + Main Attack button
-                    val skills = GameCatalog.getSkillsForClass(heroClass)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                        SkillCircleButton(
-                            icon = Icons.Default.Bolt,
-                            label = skills[0].nameAr.take(6),
-                            cooldown = snapshot.skillCooldowns[0],
-                            color = heroClass.accentColor,
-                            tag = "btn_skill_1",
-                            onClick = { onSkillClick(0) }
-                        )
-                        SkillCircleButton(
-                            icon = Icons.Default.FlashOn,
-                            label = skills[1].nameAr.take(6),
-                            cooldown = snapshot.skillCooldowns[1],
-                            color = SunGold,
-                            tag = "btn_skill_2",
-                            onClick = { onSkillClick(1) }
-                        )
-                        SkillCircleButton(
-                            icon = Icons.Default.AutoAwesome,
-                            label = skills[2].nameAr.take(6),
-                            cooldown = snapshot.skillCooldowns[2],
-                            color = EmeraldLife,
-                            tag = "btn_skill_3",
-                            onClick = { onSkillClick(2) }
-                        )
-                        // Big Attack Button
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            border = BorderStroke(3.dp, SunGoldBright),
-                            modifier = Modifier
-                                .size(74.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.radialGradient(listOf(SunGoldBright, SunGold, Color(0xFFB5720C)))
-                                )
-                                .clickable(onClick = onAttackClick)
-                                .testTag("btn_basic_attack")
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.Bolt,
-                                    contentDescription = "هجوم",
-                                    tint = HudNight,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Text("هجوم", color = HudNight, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
+                // Combat Arc Cluster (Start = RIGHT in RTL, natural thumb!)
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ArcCombatCluster(
+                        skills = skills.map { it.nameAr },
+                        skillCooldowns = snapshot.skillCooldowns.toList(),
+                        skillMaxCooldowns = skillMaxCooldowns,
+                        skillDrawables = listOf(
+                            R.drawable.ic_skill_hammer,
+                            R.drawable.ic_skill_tornado,
+                            R.drawable.ic_skill_gauntlet
+                        ),
+                        isCompact = isCompactLandscape,
+                        onAttackClick = onAttackClick,
+                        onSkillClick = onSkillClick
+                    )
+                    if (isWideScreen) {
+                        Box(modifier = Modifier.padding(bottom = 6.dp)) {
+                            utilityButtons()
                         }
                     }
                 }
 
                 // Virtual Joystick (End = LEFT in RTL)
-                VirtualJoystick(
-                    onMove = onJoystickMove,
-                    modifier = Modifier.testTag("virtual_joystick")
-                )
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!isWideScreen) {
+                        utilityButtons()
+                    }
+                    VirtualJoystick(
+                        onMove = onJoystickMove,
+                        modifier = Modifier.testTag("virtual_joystick")
+                    )
+                }
             }
         }
 
@@ -730,87 +876,536 @@ fun GameHudOverlay(
     }
 }
 
+private val ArrowBarShape = GenericShape { size, _ ->
+    val tip = (size.height * 0.48f).coerceAtMost(size.width * 0.2f)
+    moveTo(0f, 0f)
+    lineTo((size.width - tip).coerceAtLeast(0f), 0f)
+    lineTo(size.width, size.height * 0.5f)
+    lineTo((size.width - tip).coerceAtLeast(0f), size.height)
+    lineTo(0f, size.height)
+    close()
+}
+
 @Composable
-private fun HudBar(fraction: Float, color: Color, label: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(12.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xAA000000)),
-        contentAlignment = Alignment.Center
-    ) {
+private fun OrnateHeroStatusBar(
+    hero: HeroSave,
+    stats: ComputedStats,
+    heroClass: HeroClass,
+    barWidth: androidx.compose.ui.unit.Dp
+) {
+    val barHeight = barWidth * (275f / 640f)
+    val hpFrac = (hero.currentHp.toFloat() / stats.totalMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val mpFrac = (hero.currentMp.toFloat() / stats.totalMaxMp.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val xpNeed = GameCatalog.getXpForNextLevel(hero.level).coerceAtLeast(1)
+    val xpFrac = (hero.xp.toFloat() / xpNeed).coerceIn(0f, 1f)
+
+    val animHp by animateFloatAsState(
+        targetValue = hpFrac,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "hero_hp_anim"
+    )
+    val animMp by animateFloatAsState(
+        targetValue = mpFrac,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "hero_mp_anim"
+    )
+    val animXp by animateFloatAsState(
+        targetValue = xpFrac,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "hero_xp_anim"
+    )
+
+    val textShadow = Shadow(
+        color = Color(0xEE000000),
+        offset = Offset(1f, 1.5f),
+        blurRadius = 3f
+    )
+
+    // Frame art has portrait ring on LEFT and bars extending RIGHT; lock inner box to physical LTR
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(modifier = Modifier.size(width = barWidth, height = barHeight)) {
+            // 1. Hero circular portrait placed BEHIND the transparent cutout in the bronze ring
+            val portraitSize = barWidth * 0.256f
+            val portraitLeft = barWidth * (0.208f - 0.128f)
+            val portraitTop = barHeight * 0.494f - portraitSize / 2f
+            Image(
+                painter = painterResource(id = classPortraitRes(heroClass)),
+                contentDescription = hero.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .padding(start = portraitLeft, top = portraitTop)
+                    .size(portraitSize)
+                    .clip(CircleShape)
+            )
+
+            // 2. Ornate bronze/steel frame artwork on TOP of the portrait edge
+            Image(
+                painter = painterResource(id = R.drawable.hud_hero_frame),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // 3. Level number inside the diamond badge at bottom-left of portrait ring
+            Box(
+                modifier = Modifier
+                    .padding(
+                        start = barWidth * (0.090f - 0.048f),
+                        top = barHeight * (0.756f - 0.105f)
+                    )
+                    .size(width = barWidth * 0.096f, height = barHeight * 0.21f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "${hero.level}",
+                    color = SunGoldBright,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    style = TextStyle(shadow = textShadow)
+                )
+            }
+
+            // 4. Hero name + Gold inside the wooden nameplate band
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Row(
+                    modifier = Modifier
+                        .padding(start = barWidth * 0.394f, top = barHeight * 0.194f)
+                        .size(width = barWidth * 0.352f, height = barHeight * 0.130f),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = hero.name,
+                        color = TextPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(shadow = textShadow),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Star,
+                            contentDescription = null,
+                            tint = SunGoldBright,
+                            modifier = Modifier.size(10.dp)
+                        )
+                        Text(
+                            text = "${hero.gold}",
+                            color = SunGoldBright,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            style = TextStyle(shadow = textShadow)
+                        )
+                    }
+                }
+            }
+
+            // 5. Live HP bar inside steel arrow-beveled channel
+            Box(
+                modifier = Modifier
+                    .padding(start = barWidth * 0.382f, top = barHeight * 0.420f)
+                    .size(width = barWidth * 0.562f, height = barHeight * 0.132f)
+                    .clip(ArrowBarShape)
+                    .background(Color(0xEE220D0F)),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animHp)
+                        .height(barHeight * 0.132f)
+                        .align(Alignment.CenterStart)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFFFF685B), Color(0xFFD62727), Color(0xFF8C1116))
+                            )
+                        )
+                )
+                Text(
+                    text = "${hero.currentHp}/${stats.totalMaxHp}",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    style = TextStyle(shadow = textShadow)
+                )
+            }
+
+            // 6. Live MP bar inside arcane steel arrow channel
+            Box(
+                modifier = Modifier
+                    .padding(start = barWidth * 0.402f, top = barHeight * 0.626f)
+                    .size(width = barWidth * 0.506f, height = barHeight * 0.072f)
+                    .clip(ArrowBarShape)
+                    .background(Color(0xEE0B1726)),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animMp)
+                        .height(barHeight * 0.072f)
+                        .align(Alignment.CenterStart)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF7BE8FF), Color(0xFF2196F3), Color(0xFF0E4D8A))
+                            )
+                        )
+                )
+            }
+
+            // 7. Live XP bar inside lower golden channel
+            Box(
+                modifier = Modifier
+                    .padding(start = barWidth * 0.370f, top = barHeight * 0.764f)
+                    .size(width = barWidth * 0.505f, height = barHeight * 0.048f)
+                    .clip(ArrowBarShape)
+                    .background(Color(0xEE1A140C))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animXp)
+                        .height(barHeight * 0.048f)
+                        .align(Alignment.CenterStart)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFFC97B18), Color(0xFFFAD155), Color(0xFFFFEE9C))
+                            )
+                        )
+                )
+            }
+        }
+    }
+}
+
+private val TargetHexBarShape = GenericShape { size, _ ->
+    val tip = (size.height * 0.48f).coerceAtMost(size.width * 0.08f)
+    moveTo(tip, 0f)
+    lineTo((size.width - tip).coerceAtLeast(tip), 0f)
+    lineTo(size.width, size.height * 0.5f)
+    lineTo((size.width - tip).coerceAtLeast(tip), size.height)
+    lineTo(tip, size.height)
+    lineTo(0f, size.height * 0.5f)
+    close()
+}
+
+@Composable
+private fun OrnateTargetMonsterBar(
+    name: String,
+    level: Int?,
+    hpFraction: Float,
+    hpText: String,
+    isBoss: Boolean,
+    levelDiffColorKind: Int,
+    barWidth: androidx.compose.ui.unit.Dp
+) {
+    val frameAspect = 1088f / 287f
+    val barHeight = barWidth / frameAspect
+    val animHp by animateFloatAsState(
+        targetValue = hpFraction.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "target_hp_anim"
+    )
+    val nameColor = when (levelDiffColorKind) {
+        3 -> Color(0xFFFF7B7B)
+        2 -> Color(0xFFFDE047)
+        1 -> Color(0xFF86EFAC)
+        else -> if (isBoss) SunGoldBright else Color(0xFFFFF3DC)
+    }
+    val textShadow = Shadow(
+        color = Color(0xFF000000),
+        offset = Offset(0f, 1.5f),
+        blurRadius = 3f
+    )
+    val titleText = buildString {
+        if (isBoss) append("👑 ")
+        append(name)
+        if (level != null) append("  Lv.$level")
+    }
+
+    // Artwork is symmetric, lock physical LTR coords for exact pixel alignment
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .height(12.dp)
-                .align(Alignment.CenterStart)
-                .background(color)
+                .width(barWidth)
+                .height(barHeight)
+                .testTag("target_monster_bar")
+        ) {
+            // 1. Ornate dragon-wing bronze & steel target bar frame
+            Image(
+                painter = painterResource(id = R.drawable.hud_target_monster_frame),
+                contentDescription = name,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // 2. Dynamic HP depletion & boss shimmer inside the exact hexagonal channel
+            Box(
+                modifier = Modifier
+                    .absoluteOffset(x = barWidth * 0.1149f, y = barHeight * 0.5714f)
+                    .size(width = barWidth * 0.7684f, height = barHeight * 0.1882f)
+                    .clip(TargetHexBarShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isBoss && animHp > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animHp)
+                            .height(barHeight * 0.1882f)
+                            .align(Alignment.CenterStart)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0x66FFD54F), Color(0x33FF9800), Color(0x00FFD54F))
+                                )
+                            )
+                    )
+                }
+                if (animHp < 1f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((1f - animHp).coerceIn(0f, 1f))
+                            .height(barHeight * 0.1882f)
+                            .align(Alignment.CenterEnd)
+                            .background(Color(0xE212080A))
+                    )
+                }
+                Text(
+                    text = hpText,
+                    color = Color(0xFFFFF8EC),
+                    fontSize = (barWidth.value * 0.036f).coerceIn(8.5f, 11f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    style = TextStyle(shadow = textShadow)
+                )
+            }
+
+            // 3. Monster Name & Level centered cleanly inside the wooden nameplate below the demon skull
+            Box(
+                modifier = Modifier
+                    .absoluteOffset(x = barWidth * 0.332f, y = barHeight * 0.342f)
+                    .size(width = barWidth * 0.336f, height = barHeight * 0.156f),
+                contentAlignment = Alignment.Center
+            ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Text(
+                        text = titleText,
+                        color = nameColor,
+                        fontSize = (barWidth.value * 0.034f).coerceIn(8.5f, 10.5f).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(shadow = textShadow),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudArtIconButton(
+    drawableRes: Int,
+    label: String,
+    tag: String,
+    iconSize: androidx.compose.ui.unit.Dp = 54.dp,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "hud_icon_scale"
+    )
+    val shadow = Shadow(
+        color = Color(0xFF000000),
+        offset = Offset(1f, 1.5f),
+        blurRadius = 3f
+    )
+    Box(
+        modifier = Modifier
+            .size(iconSize)
+            .scale(scale)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.radialGradient(
+                    listOf(Color(0xAA2A1F14), Color(0x88111827))
+                )
+            )
+            .border(1.2.dp, SunGold.copy(alpha = 0.58f), RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .testTag(tag),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = drawableRes),
+            contentDescription = label,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 2.dp, end = 2.dp, top = 1.dp, bottom = 10.dp)
         )
         Text(
             text = label,
-            color = Color.White,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold
+            color = SunGoldBright,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            style = TextStyle(shadow = shadow),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 2.dp)
         )
     }
 }
 
 @Composable
-private fun MinimapRadar(zoneName: String, snapshot: HudSnapshot, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+private fun MinimapRadar(
+    zoneName: String,
+    snapshot: HudSnapshot,
+    frameWidth: androidx.compose.ui.unit.Dp = 116.dp,
+    onClick: () -> Unit
+) {
+    val frameAspect = 512f / 523f
+    val frameHeight = frameWidth / frameAspect
+    // Slightly larger than inner cutout so radar edge tucks seamlessly behind the bronze inner bevel
+    val radarDiameter = frameWidth * 0.65f
+    val radarCenterX = frameWidth * 0.500f
+    val radarCenterY = frameHeight * 0.486f
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             modifier = Modifier
-                .size(78.dp)
-                .clip(CircleShape)
-                .background(Color(0xCC0D1B2A))
-                .border(2.dp, HudBorder, CircleShape)
-                .clickable(onClick = onClick)
-                .testTag("minimap_radar"),
-            contentAlignment = Alignment.Center
+                .width(frameWidth)
+                .height(frameHeight)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+                .testTag("minimap_radar")
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val r = size.minDimension * 0.45f
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                drawCircle(Color(0x2838D4F5), radius = r * 0.55f, center = Offset(cx, cy))
-                // Entities
-                snapshot.minimapDots.forEach { dot ->
-                    val dx = cx + dot.normX * r
-                    val dy = cy + dot.normZ * r
-                    val col = when (dot.kind) {
-                        1 -> SunGoldBright // Boss
-                        2 -> SunGold // NPC
-                        3 -> ArcaneCyan // Portal
-                        4 -> Color(0xFFFDE047) // Loot
-                        else -> CrimsonHp // Monster
+            // Layer 1: Live circular radar tucked cleanly beneath the ornate bronze bezel
+            Box(
+                modifier = Modifier
+                    .absoluteOffset(
+                        x = radarCenterX - radarDiameter / 2f,
+                        y = radarCenterY - radarDiameter / 2f
+                    )
+                    .size(radarDiameter)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0xE6142A3E), Color(0xEE091420))
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val r = size.minDimension * 0.45f
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+
+                    // Subtle compass crosshairs & range ring
+                    drawCircle(
+                        color = Color(0x2E38D4F5),
+                        radius = r * 0.56f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    drawLine(
+                        color = Color(0x22FFD780),
+                        start = Offset(cx - r * 0.9f, cy),
+                        end = Offset(cx + r * 0.9f, cy),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
+                    drawLine(
+                        color = Color(0x22FFD780),
+                        start = Offset(cx, cy - r * 0.9f),
+                        end = Offset(cx, cy + r * 0.9f),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
+
+                    // Entities
+                    snapshot.minimapDots.forEach { dot ->
+                        val dx = cx + dot.normX * r
+                        val dy = cy + dot.normZ * r
+                        val col = when (dot.kind) {
+                            1 -> SunGoldBright // Boss
+                            2 -> SunGold // NPC
+                            3 -> ArcaneCyan // Portal
+                            4 -> Color(0xFFFDE047) // Loot
+                            5 -> Color(0xFF4ADE80) // Herb
+                            6 -> Color(0xFF38BDF8) // Crystal Vein
+                            else -> CrimsonHp // Monster
+                        }
+                        val dotRadius = when (dot.kind) {
+                            1 -> 3.4.dp.toPx()
+                            5 -> 2.0.dp.toPx()
+                            6 -> 2.6.dp.toPx()
+                            else -> 2.2.dp.toPx()
+                        }
+                        drawCircle(Color(0x99000000), radius = dotRadius + 0.8.dp.toPx(), center = Offset(dx, dy))
+                        drawCircle(col, radius = dotRadius, center = Offset(dx, dy))
                     }
-                    drawCircle(col, radius = if (dot.kind == 1) 4.5f else 3f, center = Offset(dx, dy))
+
+                    // Player directional arrow
+                    val rad = Math.toRadians(snapshot.heroYaw.toDouble())
+                    val tipLen = 5.5.dp.toPx()
+                    val px = (sin(rad) * tipLen).toFloat()
+                    val pz = (cos(rad) * tipLen).toFloat()
+                    val arrow = Path().apply {
+                        moveTo(cx + px, cy + pz)
+                        lineTo(cx - pz * 0.58f, cy + px * 0.58f)
+                        lineTo(cx + pz * 0.58f, cy - px * 0.58f)
+                        close()
+                    }
+                    drawPath(arrow, color = Color(0xCC000000), style = Stroke(width = 1.6.dp.toPx()))
+                    drawPath(arrow, color = Color.White)
                 }
-                // Player directional arrow
-                val rad = Math.toRadians(snapshot.heroYaw.toDouble())
-                val px = (sin(rad) * 7f).toFloat()
-                val pz = (cos(rad) * 7f).toFloat()
-                val arrow = Path().apply {
-                    moveTo(cx + px, cy + pz)
-                    lineTo(cx - pz * 0.55f, cy + px * 0.55f)
-                    lineTo(cx + pz * 0.55f, cy - px * 0.55f)
-                    close()
-                }
-                drawPath(arrow, color = Color.White)
             }
-        }
-        Surface(
-            color = HudNightGlass,
-            shape = RoundedCornerShape(8.dp)
-        ) {
-            Text(
-                text = zoneName,
-                color = SunGold,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+
+            // Layer 2: Ornate circular bronze frame with amber gems & bottom wooden nameplate
+            Image(
+                painter = painterResource(id = R.drawable.hud_minimap_frame),
+                contentDescription = zoneName,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
             )
+
+            // Layer 3: Zone name centered inside the bottom dark wooden nameplate
+            Box(
+                modifier = Modifier
+                    .absoluteOffset(x = frameWidth * 0.244f, y = frameHeight * 0.838f)
+                    .width(frameWidth * 0.512f)
+                    .height(frameHeight * 0.088f),
+                contentAlignment = Alignment.Center
+            ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    Text(
+                        text = zoneName,
+                        style = TextStyle(
+                            color = SunGoldBright,
+                            fontSize = (frameWidth.value * 0.072f).coerceIn(7.5f, 9.5f).sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            shadow = Shadow(Color(0xEE000000), Offset(0f, 1f), 3f)
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 3.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -853,37 +1448,185 @@ private fun MiniCircleAction(icon: ImageVector, tint: Color, badge: String, tag:
 }
 
 @Composable
-private fun SkillCircleButton(
-    icon: ImageVector,
+private fun ArcCombatCluster(
+    skills: List<String>,
+    skillCooldowns: List<Float>,
+    skillMaxCooldowns: List<Float>,
+    skillDrawables: List<Int>,
+    isCompact: Boolean = false,
+    onAttackClick: () -> Unit,
+    onSkillClick: (Int) -> Unit
+) {
+    val attackSize = if (isCompact) 84.dp else 96.dp
+    val skillSize = if (isCompact) 48.dp else 56.dp
+    val arcRadius = if (isCompact) 74.dp else 86.dp
+    // Anchor Attack center relative to bottom-right corner of this cluster (LTR physical coords)
+    val anchorXFromRight = attackSize / 2f + 2.dp
+    val anchorYFromBottom = attackSize / 2f + 2.dp
+    // Cluster bounds snugly contain Attack + 3-skill sweeping arc (175° -> 132.5° -> 90°)
+    val clusterW = anchorXFromRight + arcRadius + skillSize / 2f + 2.dp
+    val clusterH = anchorYFromBottom + arcRadius + skillSize / 2f + 2.dp
+    val skillAnglesDeg = listOf(175.0, 132.5, 90.0)
+
+    val density = LocalDensity.current
+    val attackInteraction = remember { MutableInteractionSource() }
+    val attackPressed by attackInteraction.collectIsPressedAsState()
+    val attackScale by animateFloatAsState(
+        targetValue = if (attackPressed) 0.90f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "attack_scale"
+    )
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(
+            modifier = Modifier.size(width = clusterW, height = clusterH),
+            contentAlignment = Alignment.BottomEnd
+        ) {
+            // Subtle golden orbital arc track connecting the three surrounding skill medallions
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width - with(density) { anchorXFromRight.toPx() }
+                val cy = size.height - with(density) { anchorYFromBottom.toPx() }
+                val rPx = with(density) { arcRadius.toPx() }
+                val attackHaloR = with(density) { (attackSize / 2f + 6.dp).toPx() }
+
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0x55FFB938), Color(0x00FFB938)),
+                        center = Offset(cx, cy),
+                        radius = attackHaloR
+                    ),
+                    radius = attackHaloR,
+                    center = Offset(cx, cy)
+                )
+                drawArc(
+                    color = SunGoldBright.copy(alpha = 0.42f),
+                    startAngle = 185f,
+                    sweepAngle = 85f,
+                    useCenter = false,
+                    topLeft = Offset(cx - rPx, cy - rPx),
+                    size = Size(rPx * 2f, rPx * 2f),
+                    style = Stroke(width = with(density) { 2.5.dp.toPx() }, cap = StrokeCap.Round)
+                )
+            }
+
+            // Three smaller skill medallions curving above/around the Attack button
+            skillAnglesDeg.forEachIndexed { index, angleDeg ->
+                val rad = Math.toRadians(angleDeg)
+                val offsetXFromCenter = cos(rad).toFloat() * arcRadius.value
+                val offsetYFromCenter = sin(rad).toFloat() * arcRadius.value
+                val rightPad = (anchorXFromRight.value - offsetXFromCenter - skillSize.value / 2f).dp
+                val bottomPad = (anchorYFromBottom.value + offsetYFromCenter - skillSize.value / 2f).dp
+
+                SkillMedallionButton(
+                    drawableRes = skillDrawables[index],
+                    label = skills.getOrElse(index) { "مهارة" },
+                    cooldown = skillCooldowns.getOrElse(index) { 0f },
+                    maxCooldown = skillMaxCooldowns.getOrElse(index) { 1f },
+                    size = skillSize,
+                    tag = "btn_skill_${index + 1}",
+                    onClick = { onSkillClick(index) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = rightPad, bottom = bottomPad)
+                )
+            }
+
+            // Large ornate Attack button anchored at the bottom-right corner
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 2.dp, bottom = 2.dp)
+                    .size(attackSize)
+                    .scale(attackScale)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = attackInteraction,
+                        indication = null,
+                        onClick = onAttackClick
+                    )
+                    .testTag("btn_basic_attack"),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_combat_attack),
+                    contentDescription = "هجوم",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkillMedallionButton(
+    drawableRes: Int,
     label: String,
     cooldown: Float,
-    color: Color,
+    maxCooldown: Float,
+    size: androidx.compose.ui.unit.Dp,
     tag: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val onCd = cooldown > 0f
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !onCd) 0.88f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "skill_scale"
+    )
+    val cdFraction = if (maxCooldown > 0f) (cooldown / maxCooldown).coerceIn(0f, 1f) else 0f
+
     Box(
-        modifier = Modifier
-            .size(54.dp)
+        modifier = modifier
+            .size(size)
+            .scale(scale)
             .clip(CircleShape)
-            .background(if (onCd) Color(0xAA1E293B) else Color(0xCC111C34))
-            .border(2.dp, if (onCd) Color(0x6694A3B8) else color, CircleShape)
-            .clickable(enabled = !onCd, onClick = onClick)
+            .clickable(
+                enabled = !onCd,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
             .testTag(tag),
         contentAlignment = Alignment.Center
     ) {
+        Image(
+            painter = painterResource(id = drawableRes),
+            contentDescription = label,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(if (onCd) 0.62f else 1f)
+        )
         if (onCd) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize(0.84f)
+                    .clip(CircleShape)
+            ) {
+                drawArc(
+                    color = Color(0xAA0A101D),
+                    startAngle = -90f,
+                    sweepAngle = 360f * cdFraction,
+                    useCenter = true
+                )
+            }
             Text(
                 text = "%.1f".format(cooldown),
                 color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 13.sp,
+                style = TextStyle(
+                    shadow = Shadow(
+                        color = Color(0xFF000000),
+                        offset = Offset(1f, 1.5f),
+                        blurRadius = 3f
+                    )
+                )
             )
-        } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(20.dp))
-                Text(label, color = TextPrimary, fontSize = 8.sp, maxLines = 1)
-            }
         }
     }
 }
@@ -935,3 +1678,10 @@ private fun VirtualJoystick(
         )
     }
 }
+
+private data class QuadContext(
+    val bg: Color,
+    val border: Color,
+    val label: String,
+    val action: () -> Unit
+)

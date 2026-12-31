@@ -6,8 +6,17 @@ import com.example.data.local.InventoryItem
 import com.example.data.local.QuestProgressEntity
 import com.example.game.EquipSlot
 import com.example.game.GameCatalog
+import com.example.game.HERB_SLOT_ID
+import com.example.game.HerbDef
 import com.example.game.HeroClass
+import com.example.game.ItemRarity
 import com.example.game.ItemTemplate
+import com.example.game.MATERIAL_SLOT_ID
+import com.example.game.MiningAndSmithingCatalog
+import com.example.game.MonsterDropDef
+import com.example.game.POTION_SLOT_ID
+import com.example.game.PotionCatalog
+import com.example.game.PotionDef
 import kotlinx.coroutines.flow.Flow
 
 class GameRepository(private val dao: GameDao) {
@@ -39,8 +48,8 @@ class GameRepository(private val dao: GameDao) {
             posX = 0f,
             posZ = 2f,
             skillPoints = 1,
-            potionHpCount = 8,
-            potionMpCount = 6,
+            potionHpCount = 0,
+            potionMpCount = 0,
             updatedAt = System.currentTimeMillis()
         )
         val heroId = dao.insertHero(save)
@@ -97,6 +106,9 @@ class GameRepository(private val dao: GameDao) {
                 )
             }
         }
+
+        // Seed starter tiered HP/MP potions (low, medium, high) so players can test shortcuts immediately
+        seedTieredPotions(heroId)
 
         // Seed quests (first quest auto-accepted so players have immediate direction!)
         GameCatalog.quests.forEachIndexed { idx, quest ->
@@ -165,6 +177,170 @@ class GameRepository(private val dao: GameDao) {
 
     suspend fun sellItem(item: InventoryItem) {
         dao.deleteItemById(item.id)
+    }
+
+    suspend fun seedTieredPotions(heroId: Long) {
+        val existing = dao.getInventoryOnce(heroId)
+        PotionCatalog.shopPotions.forEach { def ->
+            val already = existing.firstOrNull { it.slotId == POTION_SLOT_ID && it.templateId == def.id }
+            if (already == null) {
+                dao.insertItem(
+                    InventoryItem(
+                        heroId = heroId,
+                        templateId = def.id,
+                        nameAr = def.nameAr,
+                        slotId = POTION_SLOT_ID,
+                        rarityId = def.tier.rarity.id,
+                        atkBonus = def.starterCount, // stack count stored here (never equipped)
+                        defBonus = if (def.isMp) 1 else 0,
+                        hpBonus = def.restoreAmount,
+                        value = (def.price * 0.5f).toInt().coerceAtLeast(8),
+                        enhanceLevel = 0,
+                        isEquipped = false
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun adjustPotionStack(heroId: Long, def: PotionDef, delta: Int): List<InventoryItem> {
+        val existing = dao.getInventoryOnce(heroId)
+            .firstOrNull { it.slotId == POTION_SLOT_ID && it.templateId == def.id }
+        if (existing != null) {
+            val next = existing.atkBonus + delta
+            if (next <= 0) {
+                dao.deleteItemById(existing.id)
+            } else {
+                dao.updateItem(existing.copy(atkBonus = next))
+            }
+        } else if (delta > 0) {
+            dao.insertItem(
+                InventoryItem(
+                    heroId = heroId,
+                    templateId = def.id,
+                    nameAr = def.nameAr,
+                    slotId = POTION_SLOT_ID,
+                    rarityId = def.tier.rarity.id,
+                    atkBonus = delta,
+                    defBonus = if (def.isMp) 1 else 0,
+                    hpBonus = def.restoreAmount,
+                    value = (def.price * 0.5f).toInt().coerceAtLeast(8),
+                    enhanceLevel = 0,
+                    isEquipped = false
+                )
+            )
+        }
+        return dao.getInventoryOnce(heroId)
+    }
+
+    suspend fun adjustHerbStack(heroId: Long, def: HerbDef, delta: Int): List<InventoryItem> {
+        val existing = dao.getInventoryOnce(heroId)
+            .firstOrNull { it.slotId == HERB_SLOT_ID && it.templateId == def.id }
+        if (existing != null) {
+            val next = existing.atkBonus + delta
+            if (next <= 0) dao.deleteItemById(existing.id) else dao.updateItem(existing.copy(atkBonus = next))
+        } else if (delta > 0) {
+            dao.insertItem(
+                InventoryItem(
+                    heroId = heroId,
+                    templateId = def.id,
+                    nameAr = def.nameAr,
+                    slotId = HERB_SLOT_ID,
+                    rarityId = def.rarity.id,
+                    atkBonus = delta,
+                    defBonus = 0,
+                    hpBonus = 0,
+                    value = def.sellValue,
+                    enhanceLevel = 0,
+                    isEquipped = false
+                )
+            )
+        }
+        return dao.getInventoryOnce(heroId)
+    }
+
+    suspend fun adjustMaterialStack(heroId: Long, def: MonsterDropDef, delta: Int): List<InventoryItem> {
+        val existing = dao.getInventoryOnce(heroId)
+            .firstOrNull { it.slotId == MATERIAL_SLOT_ID && it.templateId == def.id }
+        if (existing != null) {
+            val next = existing.atkBonus + delta
+            if (next <= 0) dao.deleteItemById(existing.id) else dao.updateItem(existing.copy(atkBonus = next))
+        } else if (delta > 0) {
+            dao.insertItem(
+                InventoryItem(
+                    heroId = heroId,
+                    templateId = def.id,
+                    nameAr = def.nameAr,
+                    slotId = MATERIAL_SLOT_ID,
+                    rarityId = def.rarity.id,
+                    atkBonus = delta,
+                    defBonus = 0,
+                    hpBonus = 0,
+                    value = def.sellValue,
+                    enhanceLevel = 0,
+                    isEquipped = false
+                )
+            )
+        }
+        return dao.getInventoryOnce(heroId)
+    }
+
+    suspend fun adjustGenericMaterialStack(
+        heroId: Long,
+        itemId: String,
+        nameAr: String,
+        rarity: ItemRarity,
+        sellValue: Int,
+        delta: Int
+    ): List<InventoryItem> {
+        val existing = dao.getInventoryOnce(heroId)
+            .firstOrNull { it.slotId == MATERIAL_SLOT_ID && it.templateId == itemId }
+        if (existing != null) {
+            val next = existing.atkBonus + delta
+            if (next <= 0) dao.deleteItemById(existing.id) else dao.updateItem(existing.copy(atkBonus = next))
+        } else if (delta > 0) {
+            dao.insertItem(
+                InventoryItem(
+                    heroId = heroId,
+                    templateId = itemId,
+                    nameAr = nameAr,
+                    slotId = MATERIAL_SLOT_ID,
+                    rarityId = rarity.id,
+                    atkBonus = delta,
+                    defBonus = 0,
+                    hpBonus = 0,
+                    value = sellValue,
+                    enhanceLevel = 0,
+                    isEquipped = false
+                )
+            )
+        }
+        return dao.getInventoryOnce(heroId)
+    }
+
+    suspend fun seedStarterForgePack(heroId: Long) {
+        val starter = listOf(
+            "crys_blue_low" to 4,
+            "crys_red_low" to 4,
+            "crys_green_low" to 2,
+            "crys_purple_low" to 4,
+            "mat_ingot_low" to 2,
+            "mat_scroll_low" to 2,
+            "mat_hammer_low" to 2
+        )
+        val existing = dao.getInventoryOnce(heroId)
+        starter.forEach { (id, qty) ->
+            if (existing.none { it.slotId == MATERIAL_SLOT_ID && it.templateId == id }) {
+                adjustGenericMaterialStack(
+                    heroId = heroId,
+                    itemId = id,
+                    nameAr = MiningAndSmithingCatalog.anyItemName(id),
+                    rarity = MiningAndSmithingCatalog.anyItemRarity(id),
+                    sellValue = MiningAndSmithingCatalog.anyItemSellValue(id),
+                    delta = qty
+                )
+            }
+        }
     }
 
     suspend fun upsertQuestProgress(progress: QuestProgressEntity) {

@@ -32,9 +32,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.MilitaryTech
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -84,8 +86,14 @@ import com.example.R
 import com.example.data.local.HeroSave
 import com.example.data.local.InventoryItem
 import com.example.data.local.QuestProgressEntity
+import com.example.game.AlchemyRecipe
+import com.example.game.CraftSkillId
+import com.example.game.CraftSkillProgress
 import com.example.game.EquipSlot
 import com.example.game.ItemRarity
+import com.example.game.MiningAndSmithingCatalog
+import com.example.game.PotionCatalog
+import com.example.game.QUICK_SLOT_COUNT
 import com.example.game.ZoneId
 import com.example.ui.theme.ArcaneCyan
 import com.example.ui.theme.CrimsonHp
@@ -109,8 +117,17 @@ enum class InventoryFrameTab(val index: Int, val iconRes: Int, val tag: String) 
     BAG(0, R.drawable.inv_tab_bag, "inv_tab_bag"),
     COMBAT(1, R.drawable.inv_tab_swords, "inv_tab_combat"),
     SKILLS(2, R.drawable.inv_tab_skills, "inv_tab_skills"),
-    QUESTS(3, R.drawable.inv_tab_quests, "inv_tab_quests")
+    QUESTS(3, R.drawable.inv_tab_quests, "inv_tab_quests"),
+    ALCHEMY(4, R.drawable.inv_tab_bag, "inv_tab_alchemy"),
+    CRAFTS(5, R.drawable.inv_tab_skills, "inv_tab_crafts")
 }
+
+private val RIGHT_RAIL_TABS = listOf(
+    InventoryFrameTab.BAG,
+    InventoryFrameTab.COMBAT,
+    InventoryFrameTab.SKILLS,
+    InventoryFrameTab.QUESTS
+)
 
 private data class FracRect(val left: Float, val top: Float, val w: Float, val h: Float)
 
@@ -168,6 +185,12 @@ fun OrnateInventoryOverlay(
     onUpgradeSkill: (Int) -> Unit,
     onEnhanceWeapon: () -> Unit,
     onTravelToZone: (ZoneId) -> Unit,
+    quickSlots: List<String?> = List(QUICK_SLOT_COUNT) { null },
+    pendingAssignSlot: Int? = null,
+    onAssignQuickSlot: (Int, String?) -> Unit = { _, _ -> },
+    onUsePotion: (String) -> Unit = {},
+    craftSkills: Map<CraftSkillId, CraftSkillProgress> = emptyMap(),
+    onCraftAlchemyPotion: (AlchemyRecipe) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onClose)
@@ -192,24 +215,34 @@ fun OrnateInventoryOverlay(
     var paperDollDropRect by remember { mutableStateOf(Rect.Zero) }
     var bagDropRect by remember { mutableStateOf(Rect.Zero) }
     val slotDropRects = remember { mutableStateMapOf<EquipSlot, Rect>() }
+    val quickSlotDropRects = remember { mutableStateMapOf<Int, Rect>() }
     val density = LocalDensity.current
 
     fun finishDrag() {
         val item = draggedItem
         val pos = dragFingerRoot
         if (item != null) {
-            val targetSlot = EquipSlot.fromId(item.slotId)
-            val slotRect = slotDropRects[targetSlot]
-            if (!item.isEquipped) {
-                if (slotRect?.contains(pos) == true || paperDollDropRect.contains(pos)) {
-                    onEquipItem(item)
-                    selectedItem = item.copy(isEquipped = true)
+            if (item.isPotionItem()) {
+                val droppedQuickIdx = quickSlotDropRects.entries.firstOrNull { it.value.contains(pos) }?.key
+                if (droppedQuickIdx != null) {
+                    onAssignQuickSlot(droppedQuickIdx, item.templateId)
+                    selectedItem = null
                     infoBanner = null
                 }
-            } else if (bagDropRect.contains(pos)) {
-                onEquipItem(item)
-                selectedItem = item.copy(isEquipped = false)
-                infoBanner = null
+            } else if (!item.isHerbItem() && !item.isMaterialItem()) {
+                val targetSlot = EquipSlot.fromId(item.slotId)
+                val slotRect = slotDropRects[targetSlot]
+                if (!item.isEquipped) {
+                    if (slotRect?.contains(pos) == true || paperDollDropRect.contains(pos)) {
+                        onEquipItem(item)
+                        selectedItem = item.copy(isEquipped = true)
+                        infoBanner = null
+                    }
+                } else if (bagDropRect.contains(pos)) {
+                    onEquipItem(item)
+                    selectedItem = item.copy(isEquipped = false)
+                    infoBanner = null
+                }
             }
         }
         draggedItem = null
@@ -233,25 +266,159 @@ fun OrnateInventoryOverlay(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
+            val isSkillsTab = activeTab == InventoryFrameTab.SKILLS
+            val isAlchemyTab = activeTab == InventoryFrameTab.ALCHEMY
+            val isCraftsTab = activeTab == InventoryFrameTab.CRAFTS
+            val alchemyProg = craftSkills[CraftSkillId.ALCHEMY] ?: CraftSkillProgress()
+
+            if (isAlchemyTab || isCraftsTab) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {},
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Top Quick Switcher inside the Bag page (Bag | Alchemy | Crafts)
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BagSubTabPill(
+                                label = "الحقيبة",
+                                icon = Icons.Default.Security,
+                                active = false,
+                                accent = BronzeBorderBright,
+                                tag = "subtab_bag"
+                            ) { activeTab = InventoryFrameTab.BAG }
+                            BagSubTabPill(
+                                label = "الخيمياء (م.${alchemyProg.level})",
+                                icon = Icons.Default.Science,
+                                active = isAlchemyTab,
+                                accent = Color(0xFF4ADE80),
+                                tag = "subtab_alchemy"
+                            ) { activeTab = InventoryFrameTab.ALCHEMY }
+                            BagSubTabPill(
+                                label = "الحرفة",
+                                icon = Icons.Default.Build,
+                                active = isCraftsTab,
+                                accent = SunGoldBright,
+                                tag = "subtab_crafts"
+                            ) { activeTab = InventoryFrameTab.CRAFTS }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isAlchemyTab) {
+                            AlchemyOverlay(
+                                hero = hero,
+                                inventory = inventory,
+                                alchemyProgress = alchemyProg,
+                                embeddedInBag = true,
+                                onCraft = onCraftAlchemyPotion,
+                                onClose = { activeTab = InventoryFrameTab.BAG }
+                            )
+                        } else {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                OrnateCraftsPanel(
+                                    craftSkills = craftSkills,
+                                    onOpenAlchemy = { activeTab = InventoryFrameTab.ALCHEMY },
+                                    onClose = { activeTab = InventoryFrameTab.BAG },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                return@BoxWithConstraints
+            }
+
+            val activeAspect = if (isSkillsTab) SKILLS_FRAME_ASPECT else FRAME_ASPECT
+            val leftRailW = 58.dp
             val totalWidthFactor = 1f + TAB_WIDTH_FRAC + 0.03f
             val maxFrameH = (maxHeight - 10.dp).coerceAtLeast(260.dp)
-            val maxWFromH = maxFrameH * FRAME_ASPECT
-            val maxWFromW = (maxWidth - 8.dp) / totalWidthFactor
+            val maxWFromH = maxFrameH * activeAspect
+            val maxWFromW = (maxWidth - leftRailW - 14.dp).coerceAtLeast(160.dp) / totalWidthFactor
             val frameW = minOf(maxWFromH, maxWFromW)
-            val frameH = frameW / FRAME_ASPECT
-            val tabW = frameW * TAB_WIDTH_FRAC
+            val frameH = frameW / activeAspect
+            val tabW = (frameW * TAB_WIDTH_FRAC).coerceIn(38.dp, 58.dp)
 
-            // Force LTR for the outer shell so the 4 ornate tabs sit cleanly on the physical RIGHT edge
+            // Force LTR for the outer shell so Left=Alchemy/Crafts and Right=Ornate Tabs+QuickSlots stay pinned symmetrically
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Box(
                     modifier = Modifier
-                        .width(frameW + tabW + 4.dp)
+                        .width(leftRailW + frameW + tabW + 8.dp)
                         .height(frameH)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) {}
                 ) {
+                    // Left-side ornate shortcut buttons inside the Bag overlay for Alchemy & Crafts
+                    Column(
+                        modifier = Modifier
+                            .absoluteOffset(x = 0.dp, y = frameH * 0.14f)
+                            .width(leftRailW - 2.dp)
+                            .zIndex(11f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        BagSideShortcutButton(
+                            label = "الخيمياء",
+                            badge = "م.${alchemyProg.level}",
+                            icon = Icons.Default.Science,
+                            accent = Color(0xFF4ADE80),
+                            tag = "inv_open_alchemy_btn",
+                            onClick = {
+                                activeTab = InventoryFrameTab.ALCHEMY
+                                selectedItem = null
+                                infoBanner = null
+                            }
+                        )
+                        BagSideShortcutButton(
+                            label = "الحرفة",
+                            badge = "${CraftSkillId.entries.size}",
+                            icon = Icons.Default.Build,
+                            accent = SunGoldBright,
+                            tag = "inv_open_crafts_btn",
+                            onClick = {
+                                activeTab = InventoryFrameTab.CRAFTS
+                                selectedItem = null
+                                infoBanner = null
+                            }
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .absoluteOffset(x = leftRailW + 4.dp, y = 0.dp)
+                            .width(frameW + tabW + 4.dp)
+                            .height(frameH)
+                    ) {
+                    if (isSkillsTab) {
+                        OrnateSkillsUpgradePanel(
+                            hero = hero,
+                            panelW = frameW,
+                            panelH = frameH,
+                            onUpgradeSkill = onUpgradeSkill,
+                            onClose = onClose,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .zIndex(5f)
+                        )
+                    } else {
                     // Main ornate stone & bronze frame
                     Box(
                         modifier = Modifier
@@ -316,8 +483,11 @@ fun OrnateInventoryOverlay(
                                     onSlotPositioned = { s, r -> slotDropRects[s] = r },
                                     onSelectItem = { item ->
                                         infoBanner = null
-                                        if (item != null && selectedItem?.id == item.id) {
-                                            // Double tap equips/unequips immediately!
+                                        if (item != null && item.isPotionItem() && pendingAssignSlot != null) {
+                                            onAssignQuickSlot(pendingAssignSlot, item.templateId)
+                                            selectedItem = null
+                                        } else if (item != null && !item.isPotionItem() && !item.isHerbItem() && !item.isMaterialItem() && selectedItem?.id == item.id) {
+                                            // Double tap equips/unequips gear immediately!
                                             onEquipItem(item)
                                             selectedItem = item.copy(isEquipped = !item.isEquipped)
                                         } else {
@@ -384,6 +554,7 @@ fun OrnateInventoryOverlay(
                                     }
                                 }
                             }
+                            InventoryFrameTab.ALCHEMY, InventoryFrameTab.CRAFTS -> Unit
                         }
 
                         // Always-synced Gold Counter inside the bottom ornate bronze coin frame
@@ -411,18 +582,50 @@ fun OrnateInventoryOverlay(
                                         .zIndex(15f)
                                 ) {
                                     if (selItem != null) {
-                                        ItemQuickActionCard(
-                                            item = selItem,
-                                            onEquipToggle = {
-                                                onEquipItem(selItem)
-                                                selectedItem = selItem.copy(isEquipped = !selItem.isEquipped)
-                                            },
-                                            onSell = {
-                                                onSellItem(selItem)
-                                                selectedItem = null
-                                            },
-                                            onDismiss = { selectedItem = null }
-                                        )
+                                        if (selItem.isPotionItem()) {
+                                            PotionQuickActionCard(
+                                                item = selItem,
+                                                quickSlots = quickSlots,
+                                                pendingAssignSlot = pendingAssignSlot,
+                                                onUse = {
+                                                    onUsePotion(selItem.templateId)
+                                                },
+                                                onAssignToSlot = { idx ->
+                                                    onAssignQuickSlot(idx, selItem.templateId)
+                                                },
+                                                onSell = {
+                                                    onSellItem(selItem)
+                                                    if (selItem.atkBonus <= 1) selectedItem = null
+                                                },
+                                                onDismiss = { selectedItem = null }
+                                            )
+                                        } else if (selItem.isHerbItem() || selItem.isMaterialItem()) {
+                                            MaterialQuickActionCard(
+                                                item = selItem,
+                                                onOpenAlchemy = {
+                                                    selectedItem = null
+                                                    activeTab = InventoryFrameTab.ALCHEMY
+                                                },
+                                                onSell = {
+                                                    onSellItem(selItem)
+                                                    if (selItem.atkBonus <= 1) selectedItem = null
+                                                },
+                                                onDismiss = { selectedItem = null }
+                                            )
+                                        } else {
+                                            ItemQuickActionCard(
+                                                item = selItem,
+                                                onEquipToggle = {
+                                                    onEquipItem(selItem)
+                                                    selectedItem = selItem.copy(isEquipped = !selItem.isEquipped)
+                                                },
+                                                onSell = {
+                                                    onSellItem(selItem)
+                                                    selectedItem = null
+                                                },
+                                                onDismiss = { selectedItem = null }
+                                            )
+                                        }
                                     } else if (infoBanner != null) {
                                         Surface(
                                             color = StoneCardElevated,
@@ -446,7 +649,7 @@ fun OrnateInventoryOverlay(
                         val ghost = draggedItem
                         if (ghost != null) {
                             val ghostRarity = ItemRarity.fromId(ghost.rarityId)
-                            val ghostSlot = EquipSlot.fromId(ghost.slotId)
+                            val ghostPotionRes = if (ghost.isPotionItem()) potionDrawableRes(ghost.templateId) else null
                             val halfPx = with(density) { 24.dp.toPx() }
                             val relX = (dragFingerRoot.x - frameRootTopLeft.x - halfPx).roundToInt()
                             val relY = (dragFingerRoot.y - frameRootTopLeft.y - halfPx).roundToInt()
@@ -457,23 +660,42 @@ fun OrnateInventoryOverlay(
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xEE1E1A15))
-                                    .border(2.dp, ghostRarity.color, RoundedCornerShape(10.dp)),
+                                    .border(2.dp, if (ghostPotionRes != null) SunGoldBright else ghostRarity.color, RoundedCornerShape(10.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    slotVector(ghostSlot),
-                                    contentDescription = ghost.nameAr,
-                                    tint = ghostRarity.color,
-                                    modifier = Modifier.size(26.dp)
-                                )
+                                if (ghostPotionRes != null) {
+                                    Image(
+                                        painter = painterResource(id = ghostPotionRes),
+                                        contentDescription = ghost.nameAr,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                } else {
+                                    val ghostSlot = EquipSlot.fromId(ghost.slotId)
+                                    Icon(
+                                        slotVector(ghostSlot),
+                                        contentDescription = ghost.nameAr,
+                                        tint = ghostRarity.color,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
                             }
                         }
                     }
+                    }
 
                     // 4 Right-Side Ornate Vertical Tabs (Backpack, Crossed Swords, Shield+Fist+Star Abilities, Scroll Quests)
-                    val tabTops = floatArrayOf(0.1025f, 0.1926f, 0.2837f, 0.3748f)
-                    val tabHeights = floatArrayOf(0.0759f, 0.0769f, 0.0759f, 0.0759f)
-                    InventoryFrameTab.entries.forEach { tab ->
+                    val tabTops = if (isSkillsTab) {
+                        floatArrayOf(0.140f, 0.255f, 0.370f, 0.485f)
+                    } else {
+                        floatArrayOf(0.1025f, 0.1926f, 0.2837f, 0.3748f)
+                    }
+                    val tabHeights = if (isSkillsTab) {
+                        floatArrayOf(0.095f, 0.095f, 0.095f, 0.095f)
+                    } else {
+                        floatArrayOf(0.0759f, 0.0769f, 0.0759f, 0.0759f)
+                    }
+                    RIGHT_RAIL_TABS.forEach { tab ->
                         val isActive = activeTab == tab
                         val popOffset = if (isActive) 3.dp else 0.dp
                         val scale by animateFloatAsState(if (isActive) 1.04f else 1f, label = "tabScale")
@@ -504,6 +726,8 @@ fun OrnateInventoryOverlay(
                                     InventoryFrameTab.COMBAT -> stringResource(R.string.inv_tab_combat)
                                     InventoryFrameTab.SKILLS -> stringResource(R.string.inv_tab_skills)
                                     InventoryFrameTab.QUESTS -> stringResource(R.string.inv_tab_quests)
+                                    InventoryFrameTab.ALCHEMY -> "الخيمياء"
+                                    InventoryFrameTab.CRAFTS -> "الحرفة"
                                 },
                                 contentScale = ContentScale.FillBounds,
                                 modifier = Modifier.fillMaxSize()
@@ -548,6 +772,54 @@ fun OrnateInventoryOverlay(
                                 }
                             }
                         }
+                    }
+
+                    // 6 Compact Ornate Quick-Slot Shortcut Frames stacked directly under the 4 right-side tabs
+                    if (!isSkillsTab) {
+                    val qsTopStart = frameH * 0.478f
+                    val qsAvailH = (frameH * 0.46f).coerceAtLeast(150.dp)
+                    val isDraggingPotion = draggedItem?.isPotionItem() == true
+                    val qsSize = ((qsAvailH / QUICK_SLOT_COUNT.toFloat()) - 3.dp).coerceIn(28.dp, tabW * 0.94f)
+                    Column(
+                        modifier = Modifier
+                            .absoluteOffset(x = frameW + 2.dp, y = qsTopStart)
+                            .width(tabW)
+                            .zIndex(9f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        for (slotIdx in 0 until QUICK_SLOT_COUNT) {
+                            val tid = quickSlots.getOrNull(slotIdx)
+                            val count = tid?.let { potionCountForTemplate(inventory, it) } ?: 0
+                            val isHovered = isDraggingPotion && quickSlotDropRects[slotIdx]?.contains(dragFingerRoot) == true
+                            OrnateQuickSlotTile(
+                                slotIndex = slotIdx,
+                                assignedTemplateId = tid,
+                                count = count,
+                                slotSize = qsSize,
+                                isHovered = isHovered,
+                                isDropTarget = isDraggingPotion,
+                                isPending = pendingAssignSlot == slotIdx,
+                                tag = "inv_quick_slot_$slotIdx",
+                                onClick = {
+                                    val sel = selectedItem
+                                    if (sel != null && sel.isPotionItem()) {
+                                        onAssignQuickSlot(slotIdx, sel.templateId)
+                                        selectedItem = null
+                                    } else if (tid != null) {
+                                        onAssignQuickSlot(slotIdx, null)
+                                    } else {
+                                        infoBanner = "اسحب جرعة أو اضغط عليها ثم اختر الخانة ${slotIdx + 1}"
+                                    }
+                                },
+                                onLongClick = if (tid != null) ({ onAssignQuickSlot(slotIdx, null) }) else null,
+                                modifier = Modifier.onGloballyPositioned {
+                                    quickSlotDropRects[slotIdx] = it.boundsInRoot()
+                                }
+                            )
+                        }
+                    }
+                    }
                     }
                 }
             }
@@ -654,7 +926,7 @@ private fun BagTabOverlay(
                 frameW = frameW,
                 frameH = frameH,
                 item = item,
-                slotHint = item?.let { EquipSlot.fromId(it.slotId) },
+                slotHint = item?.takeUnless { it.isPotionItem() || it.isHerbItem() || it.isMaterialItem() }?.let { EquipSlot.fromId(it.slotId) },
                 isSelected = item != null && selectedItem?.id == item.id,
                 isDropTarget = false,
                 isHovered = false,
@@ -783,8 +1055,12 @@ private fun OrnateSlotOverlay(
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
-        if (item != null && rarity != null && slotHint != null) {
-            // Subtle dark stone backing + rarity aura so the equipped item replaces the carved placeholder cleanly
+        if (item != null && rarity != null) {
+            val potionRes = if (item.isPotionItem()) potionDrawableRes(item.templateId) else null
+            val herbRes = if (item.isHerbItem()) herbDrawableRes(item.templateId) else null
+            val matRes = if (item.isMaterialItem()) materialDrawableRes(item.templateId) else null
+            val isMat = item.isMaterialItem()
+            // Subtle dark stone backing + rarity aura so the item sits cleanly inside the carved slot
             Box(
                 modifier = Modifier
                     .fillMaxSize(0.86f)
@@ -797,22 +1073,208 @@ private fun OrnateSlotOverlay(
                     .border(1.dp, rarity.color.copy(alpha = 0.85f), RoundedCornerShape(5.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    slotVector(slotHint),
-                    contentDescription = item.nameAr,
-                    tint = rarity.color,
-                    modifier = Modifier.size((frameW.value * 0.075f).coerceIn(18f, 30f).dp)
-                )
-                if (item.enhanceLevel > 0) {
+                val imgRes = potionRes ?: herbRes ?: matRes
+                if (imgRes != null) {
+                    Image(
+                        painter = painterResource(id = imgRes),
+                        contentDescription = item.nameAr,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(0.88f)
+                    )
                     Text(
-                        text = "+${item.enhanceLevel}",
+                        text = "${item.atkBonus}",
                         color = SunGoldBright,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(end = 2.dp, top = 0.dp)
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 2.dp, bottom = 0.dp)
+                            .background(Color(0xBB0E0C0A), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 2.dp)
                     )
+                } else if (isMat) {
+                    Icon(
+                        Icons.Default.Star,
+                        contentDescription = item.nameAr,
+                        tint = rarity.color,
+                        modifier = Modifier.size((frameW.value * 0.068f).coerceIn(16f, 26f).dp)
+                    )
+                    Text(
+                        text = "${item.atkBonus}",
+                        color = SunGoldBright,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 2.dp, bottom = 0.dp)
+                            .background(Color(0xBB0E0C0A), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 2.dp)
+                    )
+                } else if (slotHint != null) {
+                    Icon(
+                        slotVector(slotHint),
+                        contentDescription = item.nameAr,
+                        tint = rarity.color,
+                        modifier = Modifier.size((frameW.value * 0.075f).coerceIn(18f, 30f).dp)
+                    )
+                    if (item.enhanceLevel > 0) {
+                        Text(
+                            text = "+${item.enhanceLevel}",
+                            color = SunGoldBright,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 2.dp, top = 0.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PotionQuickActionCard(
+    item: InventoryItem,
+    quickSlots: List<String?>,
+    pendingAssignSlot: Int?,
+    onUse: () -> Unit,
+    onAssignToSlot: (Int) -> Unit,
+    onSell: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val def = PotionCatalog.byId(item.templateId)
+    val rarity = ItemRarity.fromId(item.rarityId)
+    val potionRes = potionDrawableRes(item.templateId)
+    val effectLabel = if (def?.isMp == true) "+${item.hpBonus} طاقة" else "+${item.hpBonus} صحة"
+
+    Surface(
+        color = StoneCardElevated,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.4.dp, rarity.color.copy(alpha = 0.9f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (potionRes != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF14110E))
+                            .border(1.dp, rarity.color, RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = potionRes),
+                            contentDescription = item.nameAr,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${item.nameAr} (×${item.atkBonus})",
+                        color = rarity.color,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${def?.tier?.labelAr ?: ""} • $effectLabel • اسحب أو اختر خانة",
+                        color = TextSecondary,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.btn_close), tint = TextMuted, modifier = Modifier.size(16.dp))
+                }
+            }
+            // Quick-slot assignment chips (1..6)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("اختصار:", color = BronzeText, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                for (i in 0 until QUICK_SLOT_COUNT) {
+                    val isAssignedHere = quickSlots.getOrNull(i) == item.templateId
+                    val isPendingHere = pendingAssignSlot == i
+                    Surface(
+                        color = when {
+                            isAssignedHere -> SunGoldBright
+                            isPendingHere -> ArcaneCyan.copy(alpha = 0.35f)
+                            else -> Color(0xFF231D16)
+                        },
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                isAssignedHere -> SunGoldBright
+                                isPendingHere -> ArcaneCyan
+                                else -> BronzeBorder
+                            }
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(26.dp)
+                            .clickable { onAssignToSlot(i) }
+                            .testTag("assign_potion_slot_$i")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "${i + 1}",
+                                color = if (isAssignedHere) HudNight else BronzeText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(
+                    onClick = onUse,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BronzeBorderBright,
+                        contentColor = HudNight
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(32.dp)
+                        .testTag("use_potion_${item.templateId}")
+                ) {
+                    Text("استخدام الآن", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onSell,
+                    border = BorderStroke(1.dp, CrimsonHp.copy(alpha = 0.75f)),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .testTag("sell_item_${item.id}")
+                ) {
+                    Icon(Icons.Default.Star, contentDescription = null, tint = SunGold, modifier = Modifier.size(12.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("${item.value}", color = SunGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -920,6 +1382,202 @@ private fun ItemQuickActionCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MaterialQuickActionCard(
+    item: InventoryItem,
+    onOpenAlchemy: () -> Unit,
+    onSell: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val rarity = ItemRarity.fromId(item.rarityId)
+    val iconRes = when {
+        item.isHerbItem() -> herbDrawableRes(item.templateId)
+        item.isMaterialItem() -> materialDrawableRes(item.templateId)
+        else -> null
+    }
+    val isForgeOrCrystal = item.isMaterialItem() &&
+        (MiningAndSmithingCatalog.isCrystalId(item.templateId) || MiningAndSmithingCatalog.isForgeMaterialId(item.templateId))
+    Surface(
+        color = StoneCardElevated,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.3.dp, rarity.color),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (iconRes != null) {
+                    Image(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = item.nameAr,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(32.dp)
+                    )
+                } else {
+                    Icon(Icons.Default.Star, contentDescription = item.nameAr, tint = rarity.color, modifier = Modifier.size(24.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${item.nameAr} (×${item.atkBonus})",
+                        color = rarity.color,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            item.isHerbItem() -> "مكون خيمياء — ادمجه من قائمة الخيمياء"
+                            isForgeOrCrystal -> "مادة تعدين أو صياغة — استخدمها عند الحداد"
+                            else -> "غنائم وحوش — مكون لصنع الجرعات"
+                        },
+                        color = TextSecondary,
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.btn_close), tint = TextMuted, modifier = Modifier.size(16.dp))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onOpenAlchemy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF15803D),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .testTag("material_open_alchemy_button")
+                ) {
+                    Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("الخيمياء", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onSell,
+                    border = BorderStroke(1.dp, CrimsonHp.copy(alpha = 0.75f)),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .height(30.dp)
+                        .testTag("sell_item_${item.id}")
+                ) {
+                    Icon(Icons.Default.Star, contentDescription = null, tint = SunGold, modifier = Modifier.size(12.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("بيع 1 (${item.value})", color = SunGold, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BagSideShortcutButton(
+    label: String,
+    badge: String,
+    icon: ImageVector,
+    accent: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = Color(0xE8211912),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.5.dp, accent.copy(alpha = 0.85f)),
+        modifier = Modifier
+            .width(56.dp)
+            .height(58.dp)
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 2.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = label,
+                color = Color(0xFFF6E8CE),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+            Text(
+                text = badge,
+                color = accent,
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun BagSubTabPill(
+    label: String,
+    icon: ImageVector,
+    active: Boolean,
+    accent: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (active) accent.copy(alpha = 0.24f) else Color(0xDD1C150F),
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(if (active) 1.6.dp else 1.dp, if (active) accent else BronzeBorder.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .height(34.dp)
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) accent else BronzeText,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                color = if (active) accent else BronzeText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
         }
     }
 }

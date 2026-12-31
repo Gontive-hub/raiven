@@ -38,6 +38,11 @@ class MainActivity : ComponentActivity() {
                 val hudSnapshot by viewModel.hudSnapshot.collectAsStateWithLifecycle()
                 val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
                 val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
+                val quickSlots by viewModel.quickSlots.collectAsStateWithLifecycle()
+                val pendingAssignSlot by viewModel.pendingAssignSlot.collectAsStateWithLifecycle()
+                val craftSkills by viewModel.craftSkills.collectAsStateWithLifecycle()
+                val activeNpcQuestId by viewModel.activeNpcQuestId.collectAsStateWithLifecycle()
+                val activeNpcName by viewModel.activeNpcName.collectAsStateWithLifecycle()
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Live 3D OpenGL World always running behind menus & HUD!
@@ -79,14 +84,18 @@ class MainActivity : ComponentActivity() {
                                     onCycleTarget = { viewModel.simulation.cycleTarget() },
                                     onToggleAutoHunt = viewModel::toggleAutoHunt,
                                     onToggleMount = viewModel::toggleMount,
-                                    onUseHpPotion = viewModel::useHpPotion,
-                                    onUseMpPotion = viewModel::useMpPotion,
                                     onOpenPanel = viewModel::setPanel,
                                     onInteractNpc = viewModel::interactWithNearbyNpc,
                                     onEnterPortal = { viewModel.simulation.enterNearbyPortal() },
                                     onToggleMute = viewModel::toggleMute,
                                     onReturnToMenu = viewModel::returnToMainMenu,
-                                    onRespawn = viewModel::respawnHero
+                                    onRespawn = viewModel::respawnHero,
+                                    inventory = inventory,
+                                    quickSlots = quickSlots,
+                                    onQuickSlotClick = viewModel::useQuickSlot,
+                                    onQuickSlotLongClick = viewModel::clearQuickSlot,
+                                    onHarvestHerb = viewModel::harvestNearbyHerb,
+                                    onMineCrystal = viewModel::mineNearbyCrystal
                                 )
 
                                 if (openPanel != GamePanel.NONE) {
@@ -102,11 +111,22 @@ class MainActivity : ComponentActivity() {
                                         onAcceptQuest = viewModel::acceptQuest,
                                         onClaimQuest = viewModel::claimQuest,
                                         onUpgradeSkill = viewModel::upgradeSkill,
-                                        onBuyPotion = viewModel::buyPotion,
                                         onBuyShopItem = viewModel::buyShopItem,
                                         onEnhanceWeapon = viewModel::enhanceEquippedWeapon,
                                         onTravelToZone = viewModel::travelToZone,
-                                        currentDungeonFloor = hudSnapshot.currentDungeonFloor
+                                        currentDungeonFloor = hudSnapshot.currentDungeonFloor,
+                                        quickSlots = quickSlots,
+                                        pendingAssignSlot = pendingAssignSlot,
+                                        onAssignQuickSlot = viewModel::assignQuickSlot,
+                                        onUsePotion = viewModel::usePotionByTemplateId,
+                                        onBuyTieredPotion = viewModel::buyTieredPotion,
+                                        craftSkills = craftSkills,
+                                        onCraftAlchemyPotion = viewModel::craftAlchemyPotion,
+                                        onBuyForgeMaterial = viewModel::buyForgeMaterial,
+                                        onCraftForgeMaterial = viewModel::craftForgeMaterial,
+                                        onEnhanceEquippedItem = viewModel::enhanceEquippedItem,
+                                        activeNpcQuestId = activeNpcQuestId,
+                                        activeNpcName = activeNpcName
                                     )
                                 }
                             }

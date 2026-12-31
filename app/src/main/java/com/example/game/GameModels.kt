@@ -368,6 +368,62 @@ data class ItemTemplate(
     val price: Int
 )
 
+const val POTION_SLOT_ID = "POTION"
+const val QUICK_SLOT_COUNT = 6
+
+enum class PotionTier(val labelAr: String, val rarity: ItemRarity) {
+    LOW("قليلة", ItemRarity.COMMON),
+    MEDIUM("متوسطة", ItemRarity.RARE),
+    HIGH("عالية", ItemRarity.EPIC)
+}
+
+data class PotionDef(
+    val id: String,
+    val nameAr: String,
+    val isMp: Boolean,
+    val tier: PotionTier,
+    val restoreAmount: Int,
+    val price: Int,
+    val starterCount: Int,
+    val effect: PotionEffect = if (isMp) PotionEffect.MP else PotionEffect.HP,
+    val buffPct: Int = 0,
+    val durationSec: Float = 0f,
+    val isCraftableOnly: Boolean = false
+)
+
+object PotionCatalog {
+    val all: List<PotionDef> = listOf(
+        // Classic tiered HP & MP potions (shop + starter)
+        PotionDef("potion_hp_small", "جرعة صحة صغيرة", false, PotionTier.LOW, 95, 20, 8),
+        PotionDef("potion_hp_medium", "جرعة صحة متوسطة", false, PotionTier.MEDIUM, 240, 45, 5),
+        PotionDef("potion_hp_large", "جرعة صحة كبيرة", false, PotionTier.HIGH, 520, 95, 3),
+        PotionDef("potion_mp_small", "جرعة طاقة صغيرة", true, PotionTier.LOW, 55, 20, 8),
+        PotionDef("potion_mp_medium", "جرعة طاقة متوسطة", true, PotionTier.MEDIUM, 130, 45, 5),
+        PotionDef("potion_mp_large", "جرعة طاقة كبيرة", true, PotionTier.HIGH, 280, 95, 3),
+        // 12 Alchemy-crafted Buff & Antidote Potions (Strength, Agility, Skill, Antidote)
+        PotionDef("potion_str_small", "جرعة قوة صغيرة", false, PotionTier.LOW, 0, 35, 0, PotionEffect.STRENGTH, 15, 45f, true),
+        PotionDef("potion_str_medium", "جرعة قوة متوسطة", false, PotionTier.MEDIUM, 0, 80, 0, PotionEffect.STRENGTH, 28, 60f, true),
+        PotionDef("potion_str_large", "جرعة قوة عالية", false, PotionTier.HIGH, 0, 160, 0, PotionEffect.STRENGTH, 45, 90f, true),
+        PotionDef("potion_agi_small", "جرعة رشاقة صغيرة", false, PotionTier.LOW, 0, 35, 0, PotionEffect.AGILITY, 18, 45f, true),
+        PotionDef("potion_agi_medium", "جرعة رشاقة متوسطة", false, PotionTier.MEDIUM, 0, 80, 0, PotionEffect.AGILITY, 30, 60f, true),
+        PotionDef("potion_agi_large", "جرعة رشاقة عالية", false, PotionTier.HIGH, 0, 160, 0, PotionEffect.AGILITY, 45, 90f, true),
+        PotionDef("potion_skl_small", "جرعة مهارة صغيرة", false, PotionTier.LOW, 0, 35, 0, PotionEffect.SKILL, 20, 45f, true),
+        PotionDef("potion_skl_medium", "جرعة مهارة متوسطة", false, PotionTier.MEDIUM, 0, 80, 0, PotionEffect.SKILL, 35, 60f, true),
+        PotionDef("potion_skl_large", "جرعة مهارة عالية", false, PotionTier.HIGH, 0, 160, 0, PotionEffect.SKILL, 55, 90f, true),
+        PotionDef("potion_ant_small", "ترياق سموم صغير", false, PotionTier.LOW, 60, 30, 0, PotionEffect.ANTIDOTE, 0, 10f, true),
+        PotionDef("potion_ant_medium", "ترياق سموم متوسط", false, PotionTier.MEDIUM, 160, 70, 0, PotionEffect.ANTIDOTE, 0, 20f, true),
+        PotionDef("potion_ant_large", "ترياق سموم عالي", false, PotionTier.HIGH, 350, 140, 0, PotionEffect.ANTIDOTE, 0, 35f, true)
+    )
+
+    val shopPotions: List<PotionDef>
+        get() = all.filter { !it.isCraftableOnly }
+
+    val craftablePotions: List<PotionDef>
+        get() = all.filter { it.isCraftableOnly }
+
+    fun byId(id: String): PotionDef? = all.firstOrNull { it.id == id }
+}
+
 enum class NpcRole { QUEST_GUIDE, BLACKSMITH }
 
 enum class NpcAppearance { ADVENTURER, SWORDSMAN, SCHOOL_BOY }
@@ -394,7 +450,7 @@ data class PortalDef(
 )
 
 enum class GamePanel {
-    NONE, INVENTORY, QUESTS, SKILLS, SHOP, MAP
+    NONE, INVENTORY, QUESTS, SKILLS, SHOP, MAP, NPC_QUEST
 }
 
 data class FloatingText(
@@ -425,10 +481,31 @@ data class WorldLabel(
     val levelDiffColorKind: Int = 0 // 0 = neutral, 1 = green (<=0), 2 = yellow (+1..+9), 3 = dark red (>=+10)
 )
 
+data class WorldHerbMarker(
+    val uid: Int,
+    val herbId: String,
+    val nameAr: String,
+    val screenX: Float,
+    val screenY: Float,
+    val isNearby: Boolean,
+    val scale: Float
+)
+
+data class WorldCrystalMarker(
+    val uid: Int,
+    val crystalId: String,
+    val nameAr: String,
+    val requiredLevel: Int,
+    val screenX: Float,
+    val screenY: Float,
+    val isNearby: Boolean,
+    val scale: Float
+)
+
 data class MinimapDot(
     val normX: Float,
     val normZ: Float,
-    val kind: Int // 0 = monster, 1 = boss, 2 = npc, 3 = portal, 4 = loot
+    val kind: Int // 0 = monster, 1 = boss, 2 = npc, 3 = portal, 4 = loot, 5 = herb, 6 = crystal vein
 )
 
 data class HudSnapshot(
@@ -449,9 +526,18 @@ data class HudSnapshot(
     val nearbyNpcRole: NpcRole? = null,
     val nearbyNpcName: String? = null,
     val nearbyPortal: PortalDef? = null,
+    val nearbyHerbUid: Int? = null,
+    val nearbyHerbName: String? = null,
+    val nearbyCrystalUid: Int? = null,
+    val nearbyCrystalName: String? = null,
+    val nearbyCrystalReqLevel: Int = 1,
     val floatingTexts: List<FloatingText> = emptyList(),
     val worldLabels: List<WorldLabel> = emptyList(),
+    val herbMarkers: List<WorldHerbMarker> = emptyList(),
+    val crystalMarkers: List<WorldCrystalMarker> = emptyList(),
     val minimapDots: List<MinimapDot> = emptyList(),
+    val activeBuffs: List<ActiveBuff> = emptyList(),
+    val isPoisoned: Boolean = false,
     val isAutoHunt: Boolean = false,
     val isMounted: Boolean = false,
     val isDead: Boolean = false,

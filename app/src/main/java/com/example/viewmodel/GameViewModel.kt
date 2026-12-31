@@ -12,17 +12,31 @@ import com.example.data.repository.GameRepository
 import com.example.engine3d.GameAudio
 import com.example.engine3d.GameWorldSimulation
 import com.example.engine3d.SimulationCallbacks
+import com.example.game.AlchemyCatalog
+import com.example.game.AlchemyRecipe
+import com.example.game.CraftSkillId
+import com.example.game.CraftSkillProgress
 import com.example.game.EquipSlot
+import com.example.game.ForgeMaterialDef
+import com.example.game.ForgeRecipe
 import com.example.game.GameCatalog
 import com.example.game.GamePanel
+import com.example.game.HERB_SLOT_ID
 import com.example.game.HeroClass
 import com.example.game.HudSnapshot
 import com.example.game.ItemRarity
 import com.example.game.ItemTemplate
+import com.example.game.MATERIAL_SLOT_ID
+import com.example.game.MiningAndSmithingCatalog
 import com.example.game.MonsterTier
 import com.example.game.MonsterType
 import com.example.game.NpcRole
+import com.example.game.POTION_SLOT_ID
 import com.example.game.PortalDef
+import com.example.game.PotionCatalog
+import com.example.game.PotionDef
+import com.example.game.PotionEffect
+import com.example.game.QUICK_SLOT_COUNT
 import com.example.game.ZoneId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -48,6 +62,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
     private val repository = GameRepository(GameDatabase.getInstance(application).gameDao())
     val audio = GameAudio()
     private val dropPrefs = application.getSharedPreferences("loot_drop_tracker", Context.MODE_PRIVATE)
+    private val quickSlotPrefs = application.getSharedPreferences("quick_slots_prefs", Context.MODE_PRIVATE)
+    private val craftSkillsPrefs = application.getSharedPreferences("craft_skills_prefs", Context.MODE_PRIVATE)
     private val dropLock = Any()
     private var trackedHeroId = -1L
     private var weakCommonKills = 0
@@ -94,6 +110,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
     private val _isMuted = MutableStateFlow(false)
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
+    private val _quickSlots = MutableStateFlow<List<String?>>(List(QUICK_SLOT_COUNT) { null })
+    val quickSlots: StateFlow<List<String?>> = _quickSlots.asStateFlow()
+
+    private val _pendingAssignSlot = MutableStateFlow<Int?>(null)
+    val pendingAssignSlot: StateFlow<Int?> = _pendingAssignSlot.asStateFlow()
+
+    private val _craftSkills = MutableStateFlow<Map<CraftSkillId, CraftSkillProgress>>(
+        CraftSkillId.entries.associateWith { CraftSkillProgress() }
+    )
+    val craftSkills: StateFlow<Map<CraftSkillId, CraftSkillProgress>> = _craftSkills.asStateFlow()
+
+    private val _activeNpcQuestId = MutableStateFlow<String?>(null)
+    val activeNpcQuestId: StateFlow<String?> = _activeNpcQuestId.asStateFlow()
+
+    private val _activeNpcName = MutableStateFlow<String>("")
+    val activeNpcName: StateFlow<String> = _activeNpcName.asStateFlow()
+
     private var heroJobs: Job? = null
     private var toastJob: Job? = null
     private var lastAutoSaveMs = 0L
@@ -138,6 +171,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         heroJobs?.cancel()
         _activeHero.value = hero
         loadDropCountersForHero(hero.id)
+        loadQuickSlotsForHero(hero.id)
+        loadCraftSkillsForHero(hero.id)
+        _pendingAssignSlot.value = null
         val zone = ZoneId.fromId(hero.currentZoneId)
         simulation.isPreviewMode = false
         simulation.isAutoHunt = false
@@ -148,6 +184,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         _screen.value = AppScreen.PLAYING
 
         heroJobs = viewModelScope.launch {
+            val seedKey = "potions_seeded_h${hero.id}"
+            if (!quickSlotPrefs.getBoolean(seedKey, false)) {
+                repository.seedTieredPotions(hero.id)
+                quickSlotPrefs.edit().putBoolean(seedKey, true).apply()
+            }
+            val forgeSeedKey = "forge_seeded_h${hero.id}"
+            if (!quickSlotPrefs.getBoolean(forgeSeedKey, false)) {
+                repository.seedStarterForgePack(hero.id)
+                quickSlotPrefs.edit().putBoolean(forgeSeedKey, true).apply()
+            }
             val invList = repository.getInventoryOnce(hero.id)
             _inventory.value = invList
             var qList = repository.getQuestsOnce(hero.id)
@@ -220,18 +266,365 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
     }
 
     fun setPanel(panel: GamePanel) {
+        if (panel != GamePanel.INVENTORY) _pendingAssignSlot.value = null
         _openPanel.value = if (_openPanel.value == panel) GamePanel.NONE else panel
     }
 
     fun closePanel() {
+        _pendingAssignSlot.value = null
         _openPanel.value = GamePanel.NONE
     }
 
+    fun openQuickSlotPicker(slotIndex: Int) {
+        _pendingAssignSlot.value = slotIndex.coerceIn(0, QUICK_SLOT_COUNT - 1)
+        _openPanel.value = GamePanel.INVENTORY
+        showToast("اختر جرعة أو اسحبها إلى الخانة ${slotIndex + 1}")
+    }
+
+    private fun loadQuickSlotsForHero(heroId: Long) {
+        val loaded = List(QUICK_SLOT_COUNT) { idx ->
+            quickSlotPrefs.getString("h${heroId}_slot_$idx", null)?.takeIf { it.isNotBlank() }
+        }
+        _quickSlots.value = loaded
+    }
+
+    fun assignQuickSlot(slotIndex: Int, templateId: String?) {
+        val hero = _activeHero.value ?: return
+        if (slotIndex !in 0 until QUICK_SLOT_COUNT) return
+        val next = _quickSlots.value.toMutableList()
+        next[slotIndex] = templateId
+        _quickSlots.value = next
+        _pendingAssignSlot.value = null
+        val editor = quickSlotPrefs.edit()
+        if (templateId == null) {
+            editor.remove("h${hero.id}_slot_$slotIndex")
+        } else {
+            editor.putString("h${hero.id}_slot_$slotIndex", templateId)
+        }
+        editor.apply()
+        audio.playGold()
+        if (templateId != null) {
+            val label = PotionCatalog.byId(templateId)?.nameAr ?: "غرض"
+            showToast("تم إضافة $label في الاختصار ${slotIndex + 1}")
+        } else {
+            showToast("تم تفريغ خانة الاختصار ${slotIndex + 1}")
+        }
+    }
+
+    fun clearQuickSlot(slotIndex: Int) {
+        assignQuickSlot(slotIndex, null)
+    }
+
+    fun useQuickSlot(slotIndex: Int) {
+        val id = _quickSlots.value.getOrNull(slotIndex)
+        if (id == null) {
+            openQuickSlotPicker(slotIndex)
+            return
+        }
+        if (PotionCatalog.byId(id) != null) {
+            usePotionByTemplateId(id)
+        } else {
+            val item = _inventory.value.firstOrNull { it.templateId == id && !it.isEquipped }
+            if (item != null) {
+                equipItem(item)
+            } else {
+                showToast("الغرض غير موجود في الحقيبة")
+            }
+        }
+    }
+
+    fun usePotionByTemplateId(templateId: String) {
+        val hero = _activeHero.value ?: return
+        val def = PotionCatalog.byId(templateId) ?: return
+        val stackItem = _inventory.value.firstOrNull { it.slotId == POTION_SLOT_ID && it.templateId == templateId }
+        if (stackItem == null || stackItem.atkBonus <= 0) {
+            showToast("نفدت ${def.nameAr}!")
+            return
+        }
+        when (def.effect) {
+            PotionEffect.MP -> {
+                val maxMp = _stats.value.totalMaxMp
+                if (hero.currentMp >= maxMp) {
+                    showToast("الطاقة ممتلئة بالفعل!")
+                    return
+                }
+                val restore = def.restoreAmount
+                viewModelScope.launch {
+                    val inv = repository.adjustPotionStack(hero.id, def, -1)
+                    _inventory.value = inv
+                    val updated = hero.copy(currentMp = (hero.currentMp + restore).coerceAtMost(maxMp))
+                    audio.playHeal()
+                    simulation.triggerHealBurstVfx(restore, isMp = true)
+                    commitHeroUpdate(updated, inv)
+                }
+            }
+            PotionEffect.HP -> {
+                val maxHp = _stats.value.totalMaxHp
+                if (hero.currentHp >= maxHp) {
+                    showToast("الصحة ممتلئة بالفعل!")
+                    return
+                }
+                val heal = def.restoreAmount
+                viewModelScope.launch {
+                    val inv = repository.adjustPotionStack(hero.id, def, -1)
+                    _inventory.value = inv
+                    val updated = hero.copy(currentHp = (hero.currentHp + heal).coerceAtMost(maxHp))
+                    audio.playHeal()
+                    simulation.triggerHealBurstVfx(heal, isMp = false)
+                    commitHeroUpdate(updated, inv)
+                }
+            }
+            PotionEffect.STRENGTH, PotionEffect.AGILITY, PotionEffect.SKILL, PotionEffect.ANTIDOTE -> {
+                val maxHp = _stats.value.totalMaxHp
+                viewModelScope.launch {
+                    val inv = repository.adjustPotionStack(hero.id, def, -1)
+                    _inventory.value = inv
+                    simulation.applyPotionBuff(def)
+                    audio.playHeal()
+                    val updated = if (def.effect == PotionEffect.ANTIDOTE && def.restoreAmount > 0) {
+                        hero.copy(currentHp = (hero.currentHp + def.restoreAmount).coerceAtMost(maxHp))
+                    } else hero
+                    commitHeroUpdate(updated, inv)
+                    showToast("تم تفعيل ${def.nameAr}!")
+                }
+            }
+        }
+    }
+
+    fun harvestNearbyHerb() {
+        simulation.harvestNearbyHerb()
+    }
+
+    fun mineNearbyCrystal() {
+        val miningLevel = _craftSkills.value[CraftSkillId.MINING]?.level ?: 1
+        simulation.mineNearbyCrystal(miningLevel)
+    }
+
+    private fun loadCraftSkillsForHero(heroId: Long) {
+        val loaded = CraftSkillId.entries.associateWith { skill ->
+            val lvl = craftSkillsPrefs.getInt("h${heroId}_${skill.id}_lvl", 1).coerceIn(1, CraftSkillId.MAX_LEVEL)
+            val xp = craftSkillsPrefs.getInt("h${heroId}_${skill.id}_xp", 0).coerceAtLeast(0)
+            CraftSkillProgress(level = lvl, xp = xp)
+        }
+        _craftSkills.value = loaded
+    }
+
+    fun addCraftSkillXp(skill: CraftSkillId, xpGain: Int): Boolean {
+        val hero = _activeHero.value ?: return false
+        if (xpGain <= 0) return false
+        val currentMap = _craftSkills.value.toMutableMap()
+        val prev = currentMap[skill] ?: CraftSkillProgress()
+        var lvl = prev.level
+        var xp = prev.xp + xpGain
+        var leveledUp = false
+
+        while (lvl < CraftSkillId.MAX_LEVEL && xp >= CraftSkillId.xpForNextLevel(lvl)) {
+            xp -= CraftSkillId.xpForNextLevel(lvl)
+            lvl += 1
+            leveledUp = true
+        }
+        if (lvl >= CraftSkillId.MAX_LEVEL) xp = 0
+
+        currentMap[skill] = CraftSkillProgress(level = lvl, xp = xp)
+        _craftSkills.value = currentMap
+        craftSkillsPrefs.edit()
+            .putInt("h${hero.id}_${skill.id}_lvl", lvl)
+            .putInt("h${hero.id}_${skill.id}_xp", xp)
+            .apply()
+
+        if (leveledUp) {
+            audio.playLevelUp()
+            simulation.triggerLevelUpVfx()
+        }
+        return leveledUp
+    }
+
+    fun craftAlchemyPotion(recipe: AlchemyRecipe) {
+        val hero = _activeHero.value ?: return
+        val outputDef = PotionCatalog.byId(recipe.outputPotionId) ?: return
+        val herb1 = AlchemyCatalog.herbById(recipe.herb1Id) ?: return
+        val herb2 = AlchemyCatalog.herbById(recipe.herb2Id) ?: return
+        val drop = AlchemyCatalog.dropById(recipe.dropId) ?: return
+
+        val alchemyLevel = _craftSkills.value[CraftSkillId.ALCHEMY]?.level ?: 1
+        if (alchemyLevel < recipe.requiredAlchemyLevel) {
+            showToast("يتطلب مستوى الكيميائي ${recipe.requiredAlchemyLevel} لصناعة ${outputDef.nameAr}")
+            return
+        }
+
+        val invNow = _inventory.value
+        val haveH1 = invNow.firstOrNull { it.slotId == HERB_SLOT_ID && it.templateId == herb1.id }?.atkBonus ?: 0
+        val haveH2 = invNow.firstOrNull { it.slotId == HERB_SLOT_ID && it.templateId == herb2.id }?.atkBonus ?: 0
+        val haveDrop = invNow.firstOrNull { it.slotId == MATERIAL_SLOT_ID && it.templateId == drop.id }?.atkBonus ?: 0
+
+        if (herb1.id == herb2.id && haveH1 < recipe.herb1Count + recipe.herb2Count) {
+            showToast("تحتاج إلى ${recipe.herb1Count + recipe.herb2Count}× ${herb1.nameAr}")
+            return
+        }
+        if (haveH1 < recipe.herb1Count) {
+            showToast("تحتاج إلى ${recipe.herb1Count}× ${herb1.nameAr}")
+            return
+        }
+        if (haveH2 < recipe.herb2Count) {
+            showToast("تحتاج إلى ${recipe.herb2Count}× ${herb2.nameAr}")
+            return
+        }
+        if (haveDrop < recipe.dropCount) {
+            showToast("تحتاج إلى ${recipe.dropCount}× ${drop.nameAr}")
+            return
+        }
+        if (hero.gold < recipe.goldCost) {
+            showToast("تحتاج إلى ${recipe.goldCost} ذهب لتقطير الجرعة")
+            return
+        }
+
+        viewModelScope.launch {
+            repository.adjustHerbStack(hero.id, herb1, -recipe.herb1Count)
+            repository.adjustHerbStack(hero.id, herb2, -recipe.herb2Count)
+            repository.adjustMaterialStack(hero.id, drop, -recipe.dropCount)
+            val inv = repository.adjustPotionStack(hero.id, outputDef, 1)
+            _inventory.value = inv
+            val updated = hero.copy(gold = hero.gold - recipe.goldCost)
+            audio.playEnhanceSuccess()
+            commitHeroUpdate(updated, inv)
+            val leveledUp = addCraftSkillXp(CraftSkillId.ALCHEMY, recipe.xpReward)
+            if (leveledUp) {
+                val newLvl = _craftSkills.value[CraftSkillId.ALCHEMY]?.level ?: 1
+                showToast("مبروك! ارتقى مستوى الكيميائي إلى المستوى $newLvl")
+            } else {
+                showToast("تم إنتاج ${outputDef.nameAr} (+${recipe.xpReward} خبرة كيميائي)")
+            }
+        }
+    }
+
+    fun buyTieredPotion(def: PotionDef, quantity: Int = 3) {
+        val hero = _activeHero.value ?: return
+        val totalCost = def.price * quantity
+        if (hero.gold < totalCost) {
+            showToast("تحتاج إلى $totalCost ذهب لشراء ${def.nameAr}")
+            return
+        }
+        viewModelScope.launch {
+            val inv = repository.adjustPotionStack(hero.id, def, quantity)
+            _inventory.value = inv
+            val updated = hero.copy(gold = hero.gold - totalCost)
+            audio.playGold()
+            commitHeroUpdate(updated, inv)
+            showToast("تم شراء $quantity× ${def.nameAr}")
+        }
+    }
+
+    fun buyForgeMaterial(def: ForgeMaterialDef, quantity: Int = 1) {
+        val hero = _activeHero.value ?: return
+        val unitPrice = def.shopPrice ?: run {
+            showToast("هذه المادة تُصنع عند الحداد من البلورات!")
+            return
+        }
+        val totalCost = unitPrice * quantity
+        if (hero.gold < totalCost) {
+            showToast("تحتاج إلى $totalCost ذهب لشراء ${def.nameAr}")
+            return
+        }
+        viewModelScope.launch {
+            val inv = repository.adjustGenericMaterialStack(
+                heroId = hero.id,
+                itemId = def.id,
+                nameAr = def.nameAr,
+                rarity = def.rarity,
+                sellValue = def.sellValue,
+                delta = quantity
+            )
+            _inventory.value = inv
+            val updated = hero.copy(gold = hero.gold - totalCost)
+            audio.playGold()
+            commitHeroUpdate(updated, inv)
+            showToast("تم شراء $quantity× ${def.nameAr}")
+        }
+    }
+
+    fun craftForgeMaterial(recipe: ForgeRecipe) {
+        val hero = _activeHero.value ?: return
+        val outDef = MiningAndSmithingCatalog.materialById(recipe.outputMaterialId) ?: return
+        val skillLvl = _craftSkills.value[recipe.craftSkill]?.level ?: 1
+        if (skillLvl < recipe.requiredLevel) {
+            showToast("يتطلب مستوى ${recipe.craftSkill.nameAr} ${recipe.requiredLevel} لصناعة ${outDef.nameAr}")
+            return
+        }
+        val invNow = _inventory.value
+        for (ing in recipe.ingredients) {
+            val have = invNow.firstOrNull { it.slotId == MATERIAL_SLOT_ID && it.templateId == ing.itemId }?.atkBonus ?: 0
+            if (have < ing.count) {
+                showToast("تحتاج إلى ${ing.count}× ${MiningAndSmithingCatalog.anyItemName(ing.itemId)}")
+                return
+            }
+        }
+        if (hero.gold < recipe.goldCost) {
+            showToast("تحتاج إلى ${recipe.goldCost} ذهب لصناعة ${outDef.nameAr}")
+            return
+        }
+        viewModelScope.launch {
+            for (ing in recipe.ingredients) {
+                repository.adjustGenericMaterialStack(
+                    heroId = hero.id,
+                    itemId = ing.itemId,
+                    nameAr = MiningAndSmithingCatalog.anyItemName(ing.itemId),
+                    rarity = MiningAndSmithingCatalog.anyItemRarity(ing.itemId),
+                    sellValue = MiningAndSmithingCatalog.anyItemSellValue(ing.itemId),
+                    delta = -ing.count
+                )
+            }
+            val inv = repository.adjustGenericMaterialStack(
+                heroId = hero.id,
+                itemId = outDef.id,
+                nameAr = outDef.nameAr,
+                rarity = outDef.rarity,
+                sellValue = outDef.sellValue,
+                delta = 1
+            )
+            _inventory.value = inv
+            val updated = hero.copy(gold = hero.gold - recipe.goldCost)
+            audio.playEnhanceSuccess()
+            commitHeroUpdate(updated, inv)
+            val leveledUp = addCraftSkillXp(recipe.craftSkill, recipe.xpReward)
+            if (leveledUp) {
+                val newLvl = _craftSkills.value[recipe.craftSkill]?.level ?: 1
+                showToast("مبروك! ارتقى مستوى ${recipe.craftSkill.nameAr} إلى المستوى $newLvl")
+            } else {
+                showToast("تم صناعة ${outDef.nameAr} (+${recipe.xpReward} خبرة ${recipe.craftSkill.nameAr})")
+            }
+        }
+    }
+
     fun interactWithNearbyNpc() {
-        val role = _hudSnapshot.value.nearbyNpcRole ?: return
-        _openPanel.value = when (role) {
-            NpcRole.QUEST_GUIDE -> GamePanel.QUESTS
-            NpcRole.BLACKSMITH -> GamePanel.SHOP
+        val snap = _hudSnapshot.value
+        val role = snap.nearbyNpcRole ?: return
+        if (role == NpcRole.BLACKSMITH) {
+            _openPanel.value = GamePanel.SHOP
+            return
+        }
+        val npcName = snap.nearbyNpcName ?: "دليل المهام"
+        val qList = _quests.value
+        val currentZone = snap.currentZone
+        val pick = GameCatalog.quests.firstOrNull { def ->
+            val prog = qList.firstOrNull { it.questId == def.id }
+            prog != null && !prog.isClaimed && prog.currentCount >= def.requiredCount
+        } ?: GameCatalog.quests.firstOrNull { def ->
+            val prog = qList.firstOrNull { it.questId == def.id }
+            def.zoneHint == currentZone && (prog == null || (!prog.isAccepted && !prog.isClaimed))
+        } ?: GameCatalog.quests.firstOrNull { def ->
+            val prog = qList.firstOrNull { it.questId == def.id }
+            prog == null || (!prog.isAccepted && !prog.isClaimed)
+        } ?: GameCatalog.quests.firstOrNull { def ->
+            val prog = qList.firstOrNull { it.questId == def.id }
+            prog != null && prog.isAccepted && !prog.isClaimed
+        } ?: GameCatalog.quests.firstOrNull()
+
+        if (pick != null) {
+            _activeNpcQuestId.value = pick.id
+            _activeNpcName.value = npcName
+            _openPanel.value = GamePanel.NPC_QUEST
+        } else {
+            _openPanel.value = GamePanel.QUESTS
         }
     }
 
@@ -250,42 +643,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         val next = !_isMuted.value
         _isMuted.value = next
         audio.isMuted = next
-    }
-
-    fun useHpPotion() {
-        val hero = _activeHero.value ?: return
-        if (hero.potionHpCount <= 0) {
-            showToast("لا توجد جرعات صحة! اشترِ المزيد من المتجر.")
-            return
-        }
-        val maxHp = _stats.value.totalMaxHp
-        if (hero.currentHp >= maxHp) return
-        val heal = (maxHp * 0.45f).toInt().coerceAtLeast(60)
-        val updated = hero.copy(
-            currentHp = (hero.currentHp + heal).coerceAtMost(maxHp),
-            potionHpCount = hero.potionHpCount - 1
-        )
-        audio.playHeal()
-        simulation.triggerHealBurstVfx(heal, isMp = false)
-        commitHeroUpdate(updated)
-    }
-
-    fun useMpPotion() {
-        val hero = _activeHero.value ?: return
-        if (hero.potionMpCount <= 0) {
-            showToast("لا توجد جرعات طاقة!")
-            return
-        }
-        val maxMp = _stats.value.totalMaxMp
-        if (hero.currentMp >= maxMp) return
-        val restore = (maxMp * 0.5f).toInt().coerceAtLeast(45)
-        val updated = hero.copy(
-            currentMp = (hero.currentMp + restore).coerceAtMost(maxMp),
-            potionMpCount = hero.potionMpCount - 1
-        )
-        audio.playHeal()
-        simulation.triggerHealBurstVfx(restore, isMp = true)
-        commitHeroUpdate(updated)
     }
 
     fun equipItem(item: InventoryItem) {
@@ -311,31 +668,34 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             return
         }
         viewModelScope.launch {
-            repository.sellItem(item)
-            val inv = repository.getInventoryOnce(hero.id)
+            val potionDef = if (item.slotId == POTION_SLOT_ID) PotionCatalog.byId(item.templateId) else null
+            val herbDef = if (item.slotId == HERB_SLOT_ID) AlchemyCatalog.herbById(item.templateId) else null
+            val dropDef = if (item.slotId == MATERIAL_SLOT_ID) AlchemyCatalog.dropById(item.templateId) else null
+            val isGenericForgeOrCrystal = item.slotId == MATERIAL_SLOT_ID &&
+                (MiningAndSmithingCatalog.isCrystalId(item.templateId) || MiningAndSmithingCatalog.isForgeMaterialId(item.templateId))
+            val inv = when {
+                potionDef != null && item.atkBonus > 1 -> repository.adjustPotionStack(hero.id, potionDef, -1)
+                herbDef != null && item.atkBonus > 1 -> repository.adjustHerbStack(hero.id, herbDef, -1)
+                dropDef != null && item.atkBonus > 1 -> repository.adjustMaterialStack(hero.id, dropDef, -1)
+                isGenericForgeOrCrystal && item.atkBonus > 1 -> repository.adjustGenericMaterialStack(
+                    heroId = hero.id,
+                    itemId = item.templateId,
+                    nameAr = item.nameAr,
+                    rarity = ItemRarity.fromId(item.rarityId),
+                    sellValue = item.value,
+                    delta = -1
+                )
+                else -> {
+                    repository.sellItem(item)
+                    repository.getInventoryOnce(hero.id)
+                }
+            }
             _inventory.value = inv
             val updated = hero.copy(gold = hero.gold + item.value)
-            commitHeroUpdate(updated)
+            commitHeroUpdate(updated, inv)
             audio.playGold()
             showToast("تم البيع مقابل ${item.value} ذهب")
         }
-    }
-
-    fun buyPotion(isHp: Boolean) {
-        val hero = _activeHero.value ?: return
-        val price = 35
-        if (hero.gold < price) {
-            showToast("الذهب غير كافٍ!")
-            return
-        }
-        val updated = if (isHp) {
-            hero.copy(gold = hero.gold - price, potionHpCount = hero.potionHpCount + 3)
-        } else {
-            hero.copy(gold = hero.gold - price, potionMpCount = hero.potionMpCount + 3)
-        }
-        audio.playGold()
-        commitHeroUpdate(updated)
-        showToast(if (isHp) "حصلت على 3 جرعات صحة" else "حصلت على 3 جرعات طاقة")
     }
 
     fun buyShopItem(template: ItemTemplate) {
@@ -357,31 +717,77 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
     }
 
     fun enhanceEquippedWeapon() {
-        val hero = _activeHero.value ?: return
         val weapon = _inventory.value.firstOrNull { it.slotId == EquipSlot.WEAPON.id && it.isEquipped }
         if (weapon == null) {
             showToast("جهّز سلاحاً أولاً للتطوير!")
             return
         }
-        if (weapon.enhanceLevel >= 10) {
-            showToast("وصل سلاحك لأقصى تطوير +10!")
+        enhanceEquippedItem(weapon)
+    }
+
+    fun enhanceEquippedItem(item: InventoryItem) {
+        val hero = _activeHero.value ?: return
+        val liveItem = _inventory.value.firstOrNull { it.id == item.id } ?: item
+        if (liveItem.slotId == POTION_SLOT_ID || liveItem.slotId == HERB_SLOT_ID || liveItem.slotId == MATERIAL_SLOT_ID) {
             return
         }
-        val cost = GameCatalog.getEnhanceCost(weapon.enhanceLevel)
-        if (hero.gold < cost) {
-            showToast("تحتاج إلى $cost ذهب للتطوير!")
+        if (liveItem.enhanceLevel >= 10) {
+            showToast("وصل ${liveItem.nameAr} لأقصى تطوير +10!")
+            return
+        }
+        val req = MiningAndSmithingCatalog.enhanceRequirements(liveItem.enhanceLevel)
+        val stoneCraftLevel = _craftSkills.value[CraftSkillId.STONE_CRAFT]?.level ?: 1
+        if (stoneCraftLevel < req.requiredStoneCraftLevel) {
+            showToast("يتطلب مستوى صنعة الأحجار ${req.requiredStoneCraftLevel} لتطوير +${liveItem.enhanceLevel + 1}")
+            return
+        }
+        val invNow = _inventory.value
+        val neededMats = listOf(
+            req.ingotId to req.ingotCount,
+            req.scrollId to req.scrollCount,
+            req.hammerId to req.hammerCount
+        )
+        for ((matId, count) in neededMats) {
+            val have = invNow.firstOrNull { it.slotId == MATERIAL_SLOT_ID && it.templateId == matId }?.atkBonus ?: 0
+            if (have < count) {
+                showToast("تحتاج إلى $count× ${MiningAndSmithingCatalog.anyItemName(matId)}")
+                return
+            }
+        }
+        if (hero.gold < req.goldCost) {
+            showToast("تحتاج إلى ${req.goldCost} ذهب للتطوير!")
             return
         }
         viewModelScope.launch {
-            val nextPlus = weapon.enhanceLevel + 1
-            val updatedWeapon = weapon.copy(enhanceLevel = nextPlus)
-            repository.updateItem(updatedWeapon)
+            for ((matId, count) in neededMats) {
+                repository.adjustGenericMaterialStack(
+                    heroId = hero.id,
+                    itemId = matId,
+                    nameAr = MiningAndSmithingCatalog.anyItemName(matId),
+                    rarity = MiningAndSmithingCatalog.anyItemRarity(matId),
+                    sellValue = MiningAndSmithingCatalog.anyItemSellValue(matId),
+                    delta = -count
+                )
+            }
+            val nextPlus = liveItem.enhanceLevel + 1
+            repository.updateItem(liveItem.copy(enhanceLevel = nextPlus))
             val inv = repository.getInventoryOnce(hero.id)
             _inventory.value = inv
-            val updatedHero = hero.copy(gold = hero.gold - cost, weaponEnhancePlus = nextPlus)
-            commitHeroUpdate(updatedHero)
+            val isWeapon = liveItem.slotId == EquipSlot.WEAPON.id
+            val updatedHero = hero.copy(
+                gold = hero.gold - req.goldCost,
+                weaponEnhancePlus = if (isWeapon) nextPlus else hero.weaponEnhancePlus
+            )
+            commitHeroUpdate(updatedHero, inv)
             simulation.triggerEnhanceVfx()
-            showToast("نجاح باهر! تم تطوير ${weapon.nameAr} إلى +$nextPlus")
+            audio.playEnhanceSuccess()
+            val leveledUp = addCraftSkillXp(CraftSkillId.STONE_CRAFT, req.xpReward)
+            if (leveledUp) {
+                val newLvl = _craftSkills.value[CraftSkillId.STONE_CRAFT]?.level ?: 1
+                showToast("نجح تطوير ${liveItem.nameAr} إلى +$nextPlus وارتقت صنعة الأحجار للمستوى $newLvl!")
+            } else {
+                showToast("نجاح باهر! تم تطوير ${liveItem.nameAr} إلى +$nextPlus (+${req.xpReward} خبرة أحجار)")
+            }
         }
     }
 
@@ -742,6 +1148,50 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
 
     override fun onShowToast(message: String) {
         showToast(message)
+    }
+
+    override fun onHerbCollected(herbId: String) {
+        val hero = _activeHero.value ?: return
+        val def = AlchemyCatalog.herbById(herbId) ?: return
+        viewModelScope.launch {
+            val inv = repository.adjustHerbStack(hero.id, def, 1)
+            _inventory.value = inv
+            showToast("تم جمع +1 ${def.nameAr}")
+        }
+    }
+
+    override fun onMaterialDropped(dropId: String) {
+        val hero = _activeHero.value ?: return
+        val def = AlchemyCatalog.dropById(dropId) ?: return
+        viewModelScope.launch {
+            val inv = repository.adjustMaterialStack(hero.id, def, 1)
+            _inventory.value = inv
+            showToast("غنيمة كيمياء: +1 ${def.nameAr}!")
+        }
+    }
+
+    override fun onCrystalMined(crystalId: String) {
+        val hero = _activeHero.value ?: return
+        val def = MiningAndSmithingCatalog.crystalById(crystalId) ?: return
+        viewModelScope.launch {
+            val inv = repository.adjustGenericMaterialStack(
+                heroId = hero.id,
+                itemId = def.id,
+                nameAr = def.nameAr,
+                rarity = def.rarity,
+                sellValue = def.sellValue,
+                delta = 1
+            )
+            _inventory.value = inv
+            audio.playGold()
+            val leveledUp = addCraftSkillXp(CraftSkillId.MINING, def.xpReward)
+            if (leveledUp) {
+                val newLvl = _craftSkills.value[CraftSkillId.MINING]?.level ?: 1
+                showToast("مبروك! +1 ${def.nameAr} وارتقى مستوى التعدين إلى $newLvl")
+            } else {
+                showToast("تم تعدين +1 ${def.nameAr} (+${def.xpReward} خبرة تعدين)")
+            }
+        }
     }
 
     private fun showToast(msg: String) {

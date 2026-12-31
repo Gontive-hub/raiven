@@ -12,6 +12,8 @@ import com.example.game.ItemRarity
 import com.example.game.MonsterType
 import com.example.game.NpcAppearance
 import com.example.game.NpcRole
+import com.example.game.WorldCrystalMarker
+import com.example.game.WorldHerbMarker
 import com.example.game.WorldLabel
 import com.example.game.ZoneId
 import javax.microedition.khronos.egl.EGLConfig
@@ -5333,6 +5335,56 @@ class GameRenderer(
                 }
             }
 
+            val herbMarkers = ArrayList<WorldHerbMarker>()
+            val crystalMarkers = ArrayList<WorldCrystalMarker>()
+            if (!simulation.isPreviewMode) {
+                for (h in simulation.herbNodes) {
+                    if (!h.available) continue
+                    val d = GameWorldSimulation.dist(simulation.heroX, simulation.heroZ, h.x, h.z)
+                    if (d < 28f) {
+                        val bob = sin(simulation.elapsedTime * 2.6f + h.uid * 1.3f) * 0.12f
+                        val hy = TerrainMath.getHeight(zone, h.x, h.z) + 0.72f + bob
+                        projectToScreen(h.x, hy, h.z)?.let { (sx, sy) ->
+                            val scale = (14f / (d + 7f)).coerceIn(0.42f, 1.35f)
+                            herbMarkers.add(
+                                WorldHerbMarker(
+                                    uid = h.uid,
+                                    herbId = h.herbId,
+                                    nameAr = h.nameAr,
+                                    screenX = sx,
+                                    screenY = sy,
+                                    isNearby = simulation.nearbyHerb?.uid == h.uid,
+                                    scale = scale
+                                )
+                            )
+                        }
+                    }
+                }
+                for (c in simulation.crystalNodes) {
+                    if (!c.available) continue
+                    val d = GameWorldSimulation.dist(simulation.heroX, simulation.heroZ, c.x, c.z)
+                    if (d < 30f) {
+                        val bob = sin(simulation.elapsedTime * 2.1f + c.uid * 1.7f) * 0.10f
+                        val cy = TerrainMath.getHeight(zone, c.x, c.z) + 0.85f + bob
+                        projectToScreen(c.x, cy, c.z)?.let { (sx, sy) ->
+                            val scale = (15f / (d + 7f)).coerceIn(0.44f, 1.40f)
+                            crystalMarkers.add(
+                                WorldCrystalMarker(
+                                    uid = c.uid,
+                                    crystalId = c.crystalId,
+                                    nameAr = c.nameAr,
+                                    requiredLevel = c.requiredLevel,
+                                    screenX = sx,
+                                    screenY = sy,
+                                    isNearby = simulation.nearbyCrystal?.uid == c.uid,
+                                    scale = scale
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
             val selected = simulation.monsters.firstOrNull { it.uid == simulation.selectedMonsterUid && it.alive }
             val skills = GameCatalog.getSkillsForClass(simulation.heroClass)
 
@@ -5354,9 +5406,18 @@ class GameRenderer(
                 nearbyNpcRole = simulation.nearbyNpc?.role,
                 nearbyNpcName = simulation.nearbyNpc?.nameAr,
                 nearbyPortal = simulation.nearbyPortal,
+                nearbyHerbUid = simulation.nearbyHerb?.uid,
+                nearbyHerbName = simulation.nearbyHerb?.nameAr,
+                nearbyCrystalUid = simulation.nearbyCrystal?.uid,
+                nearbyCrystalName = simulation.nearbyCrystal?.nameAr,
+                nearbyCrystalReqLevel = simulation.nearbyCrystal?.requiredLevel ?: 1,
                 floatingTexts = popupsOut,
                 worldLabels = labels,
+                herbMarkers = herbMarkers,
+                crystalMarkers = crystalMarkers,
                 minimapDots = simulation.getMinimapDots(),
+                activeBuffs = simulation.getActiveBuffsSnapshot(),
+                isPoisoned = simulation.poisonTimer > 0f,
                 isAutoHunt = simulation.isAutoHunt,
                 isDead = simulation.heroDead,
                 isMounted = simulation.isMounted

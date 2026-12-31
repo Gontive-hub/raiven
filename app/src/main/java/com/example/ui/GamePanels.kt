@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Star
@@ -51,7 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,12 +61,19 @@ import com.example.R
 import com.example.data.local.HeroSave
 import com.example.data.local.InventoryItem
 import com.example.data.local.QuestProgressEntity
+import com.example.game.CraftSkillId
+import com.example.game.CraftSkillProgress
 import com.example.game.EquipSlot
+import com.example.game.ForgeMaterialDef
+import com.example.game.ForgeRecipe
 import com.example.game.GameCatalog
 import com.example.game.GamePanel
 import com.example.game.HeroClass
 import com.example.game.ItemRarity
 import com.example.game.ItemTemplate
+import com.example.game.PotionCatalog
+import com.example.game.PotionDef
+import com.example.game.QUICK_SLOT_COUNT
 import com.example.game.ZoneId
 import com.example.ui.theme.ArcaneCyan
 import com.example.ui.theme.CrimsonHp
@@ -93,14 +102,50 @@ fun GamePanelOverlay(
     onAcceptQuest: (String) -> Unit,
     onClaimQuest: (String) -> Unit,
     onUpgradeSkill: (Int) -> Unit,
-    onBuyPotion: (Boolean) -> Unit,
     onBuyShopItem: (ItemTemplate) -> Unit,
     onEnhanceWeapon: () -> Unit,
     onTravelToZone: (ZoneId) -> Unit,
     currentDungeonFloor: Int = 1,
+    quickSlots: List<String?> = List(QUICK_SLOT_COUNT) { null },
+    pendingAssignSlot: Int? = null,
+    onAssignQuickSlot: (Int, String?) -> Unit = { _, _ -> },
+    onUsePotion: (String) -> Unit = {},
+    onBuyTieredPotion: (PotionDef) -> Unit = {},
+    craftSkills: Map<CraftSkillId, CraftSkillProgress> = emptyMap(),
+    onCraftAlchemyPotion: (com.example.game.AlchemyRecipe) -> Unit = {},
+    onBuyForgeMaterial: (ForgeMaterialDef) -> Unit = {},
+    onCraftForgeMaterial: (ForgeRecipe) -> Unit = {},
+    onEnhanceEquippedItem: (InventoryItem) -> Unit = {},
+    activeNpcQuestId: String? = null,
+    activeNpcName: String = "",
     modifier: Modifier = Modifier
 ) {
     BackHandler(enabled = panel != GamePanel.NONE, onBack = onClose)
+
+    if (panel == GamePanel.NPC_QUEST) {
+        val questDef = GameCatalog.quests.firstOrNull { it.id == activeNpcQuestId }
+            ?: GameCatalog.quests.firstOrNull()
+        if (questDef != null) {
+            val prog = quests.firstOrNull { it.questId == questDef.id }
+            OrnateQuestOfferOverlay(
+                quest = questDef,
+                progress = prog,
+                npcName = activeNpcName.ifBlank { "دليل المهام" },
+                onAccept = {
+                    onAcceptQuest(questDef.id)
+                    onClose()
+                },
+                onClaim = {
+                    onClaimQuest(questDef.id)
+                    onClose()
+                },
+                onDecline = onClose,
+                onTravel = { onTravelToZone(questDef.zoneHint) },
+                modifier = modifier
+            )
+            return
+        }
+    }
 
     if (panel == GamePanel.INVENTORY || panel == GamePanel.SKILLS || panel == GamePanel.QUESTS) {
         val initialTab = when (panel) {
@@ -122,6 +167,30 @@ fun GamePanelOverlay(
             onUpgradeSkill = onUpgradeSkill,
             onEnhanceWeapon = onEnhanceWeapon,
             onTravelToZone = onTravelToZone,
+            quickSlots = quickSlots,
+            pendingAssignSlot = pendingAssignSlot,
+            onAssignQuickSlot = onAssignQuickSlot,
+            onUsePotion = onUsePotion,
+            craftSkills = craftSkills,
+            onCraftAlchemyPotion = onCraftAlchemyPotion,
+            modifier = modifier
+        )
+        return
+    }
+
+    if (panel == GamePanel.SHOP) {
+        OrnateBlacksmithShopOverlay(
+            hero = hero,
+            inventory = inventory,
+            craftSkills = craftSkills,
+            initialTab = 3,
+            onBuyShopItem = onBuyShopItem,
+            onBuyTieredPotion = onBuyTieredPotion,
+            onBuyForgeMaterial = onBuyForgeMaterial,
+            onCraftForgeMaterial = onCraftForgeMaterial,
+            onEnhanceEquippedItem = onEnhanceEquippedItem,
+            onSellItem = onSellItem,
+            onClose = onClose,
             modifier = modifier
         )
         return
@@ -190,7 +259,7 @@ fun GamePanelOverlay(
                 // Body
                 Box(modifier = Modifier.weight(1f).padding(14.dp)) {
                     when (panel) {
-                        GamePanel.SHOP -> ShopPanelBody(hero, inventory, onBuyPotion, onBuyShopItem, onEnhanceWeapon)
+                        GamePanel.SHOP -> ShopPanelBody(hero, inventory, onBuyTieredPotion, onBuyShopItem, onEnhanceWeapon)
                         GamePanel.MAP -> MapPanelBody(ZoneId.fromId(hero.currentZoneId), currentDungeonFloor, hero.level, onTravelToZone)
                         else -> Unit
                     }
@@ -369,7 +438,7 @@ private fun SkillsPanelBody(hero: HeroSave, onUpgradeSkill: (Int) -> Unit) {
 private fun ShopPanelBody(
     hero: HeroSave,
     inventory: List<InventoryItem>,
-    onBuyPotion: (Boolean) -> Unit,
+    onBuyTieredPotion: (PotionDef) -> Unit,
     onBuyShopItem: (ItemTemplate) -> Unit,
     onEnhanceWeapon: () -> Unit
 ) {
@@ -383,23 +452,49 @@ private fun ShopPanelBody(
         if (tab == 0) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        PotionShopCard(
-                            title = "3× ${stringResource(R.string.shop_hp_potion)}",
-                            desc = "معك: ${hero.potionHpCount}",
-                            color = CrimsonHp,
-                            price = 35,
-                            onBuy = { onBuyPotion(true) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PotionShopCard(
-                            title = "3× ${stringResource(R.string.shop_mp_potion)}",
-                            desc = "معك: ${hero.potionMpCount}",
-                            color = ArcaneCyan,
-                            price = 35,
-                            onBuy = { onBuyPotion(false) },
-                            modifier = Modifier.weight(1f)
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("جرعات الصحة والطاقة (3× لكل شراء)", style = MaterialTheme.typography.labelLarge, color = SunGoldBright)
+                        PotionCatalog.shopPotions.chunked(2).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                pair.forEach { def ->
+                                    val owned = potionCountForTemplate(inventory, def.id)
+                                    val res = potionDrawableRes(def.id)
+                                    val accent = if (def.isMp) ArcaneCyan else CrimsonHp
+                                    Surface(
+                                        color = HudNight,
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (res != null) {
+                                                Image(
+                                                    painter = painterResource(id = res),
+                                                    contentDescription = def.nameAr,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.size(34.dp)
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(def.nameAr, color = accent, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                                Text("+${def.restoreAmount} • معك: $owned", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                                Button(
+                                                    onClick = { onBuyTieredPotion(def) },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = SunGold, contentColor = HudNight),
+                                                    modifier = Modifier.height(30.dp).padding(top = 2.dp).testTag("buy_${def.id}")
+                                                ) {
+                                                    Text("${def.price * 3}", fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 val shopTemplates = GameCatalog.itemTemplates.filter {
@@ -496,40 +591,6 @@ private fun ShopPanelBody(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PotionShopCard(
-    title: String,
-    desc: String,
-    color: Color,
-    price: Int,
-    onBuy: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = HudNight,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.6f)),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(Icons.Default.LocalDrink, contentDescription = null, tint = color, modifier = Modifier.size(26.dp))
-            Text(title, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
-            Text(desc, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-            Button(
-                onClick = onBuy,
-                colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = HudNight),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("$price ذهب", style = MaterialTheme.typography.labelMedium)
             }
         }
     }

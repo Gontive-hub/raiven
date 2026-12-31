@@ -1,12 +1,17 @@
 package com.example.engine3d
 
+import com.example.game.ActiveBuff
+import com.example.game.AlchemyCatalog
 import com.example.game.GameCatalog
 import com.example.game.HeroClass
 import com.example.game.ItemRarity
 import com.example.game.MinimapDot
+import com.example.game.MiningAndSmithingCatalog
 import com.example.game.MonsterType
 import com.example.game.NpcDef
 import com.example.game.PortalDef
+import com.example.game.PotionDef
+import com.example.game.PotionEffect
 import com.example.game.ZoneId
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -169,6 +174,27 @@ enum class PropKind {
     NATURE_MUSHROOM_LAVENDER
 }
 
+class WorldHerbNode(
+    val uid: Int,
+    val herbId: String,
+    val nameAr: String,
+    val x: Float,
+    val z: Float,
+    var available: Boolean = true,
+    var respawnTimer: Float = 0f
+)
+
+class WorldCrystalNode(
+    val uid: Int,
+    val crystalId: String,
+    val nameAr: String,
+    val requiredLevel: Int,
+    val x: Float,
+    val z: Float,
+    var available: Boolean = true,
+    var respawnTimer: Float = 0f
+)
+
 interface SimulationCallbacks {
     fun onMonsterKilled(type: MonsterType, goldEarned: Int, xpEarned: Int, droppedItem: Boolean)
     fun onHeroDamaged(newHp: Int, isDead: Boolean)
@@ -176,6 +202,9 @@ interface SimulationCallbacks {
     fun onGoldLooted(amount: Int, droppedRarity: ItemRarity?)
     fun onZonePortalEntered(portal: PortalDef)
     fun onShowToast(message: String)
+    fun onHerbCollected(herbId: String) {}
+    fun onCrystalMined(crystalId: String) {}
+    fun onMaterialDropped(dropId: String) {}
 }
 
 /**
@@ -240,6 +269,23 @@ class GameWorldSimulation(private val audio: GameAudio) {
     val particles = ArrayList<ParticleEntity>()
     val shockwaves = ArrayList<ShockwaveRing>()
     val popups = ArrayList<WorldFloatingPopup>()
+    val herbNodes = ArrayList<WorldHerbNode>()
+    val crystalNodes = ArrayList<WorldCrystalNode>()
+
+    // Active Alchemy Potion Buffs & Poison state
+    var strBuffPct: Int = 0
+    var strBuffTimer: Float = 0f
+    var strBuffTotal: Float = 0f
+    var agiBuffPct: Int = 0
+    var agiBuffTimer: Float = 0f
+    var agiBuffTotal: Float = 0f
+    var sklBuffPct: Int = 0
+    var sklBuffTimer: Float = 0f
+    var sklBuffTotal: Float = 0f
+    var antidoteImmunityTimer: Float = 0f
+    var antidoteImmunityTotal: Float = 0f
+    var poisonTimer: Float = 0f
+    private var poisonTickTimer: Float = 0f
 
     private var nextUid = 1
     private var nextPopupId = 1
@@ -250,6 +296,8 @@ class GameWorldSimulation(private val audio: GameAudio) {
     var currentDungeonFloor: Int = 1
     var nearbyNpc: NpcDef? = null
     var nearbyPortal: PortalDef? = null
+    var nearbyHerb: WorldHerbNode? = null
+    var nearbyCrystal: WorldCrystalNode? = null
     private val tmpCollisionPos = FloatArray(2)
 
     init {
@@ -310,9 +358,87 @@ class GameWorldSimulation(private val audio: GameAudio) {
             npcs.addAll(GameCatalog.getZoneNpcs(zone))
             portals.clear()
             portals.addAll(GameCatalog.getZonePortals(zone))
+            herbNodes.clear()
+            nearbyHerb = null
+            crystalNodes.clear()
+            nearbyCrystal = null
 
             populateProps(zone)
             populateMonsters(zone)
+            populateHerbNodes(zone)
+            populateCrystalNodes(zone)
+        }
+    }
+
+    private fun populateHerbNodes(zone: ZoneId) {
+        val (herbA, herbB) = AlchemyCatalog.herbsForZone(zone)
+        val spots: List<Pair<Float, Float>> = when (zone) {
+            ZoneId.ROMINA -> listOf(
+                -15f to 14f, -8f to 21f, 8f to 20f, 16f to 12f, -21f to -4f,
+                19f to -2f, -18f to -19f, 15f to -19f, -10f to 10f, 11f to 8f
+            )
+            ZoneId.EMERALD_FOREST -> listOf(
+                -12f to 15f, 11f to 14f, -18f to 4f, 17f to 3f, -11f to -14f,
+                12f to -15f, -6f to -24f, 8f to -22f, -16f to -22f, 16f to -22f
+            )
+            ZoneId.EMBER_CANYON -> listOf(
+                -13f to 16f, 12f to 16f, -19f to 4f, 19f to 4f, -14f to -8f,
+                14f to -8f, -16f to -18f, 16f to -18f, -8f to 10f, 8f to 10f
+            )
+            ZoneId.SNOW_VILLAGE -> listOf(
+                -10f to 14f, 10f to 14f, -15f to 2f, 15f to 2f, -12f to -10f,
+                12f to -10f, -8f to -15f, 8f to -15f, -6f to 6f, 6f to 6f
+            )
+            ZoneId.WINTER_VILLAGE -> listOf(
+                -11f to 12f, 10f to 12f, -14f to 2f, 14f to 2f, -10f to -8f,
+                11f to -8f, -6f to -14f, 8f to -14f, 6f to 6f, 12f to -2f
+            )
+            ZoneId.VOLCANO_ISLAND -> listOf(
+                -14f to 6f, -8f to -4f, 6f to -10f, 12f to -4f, 16f to 10f,
+                8f to 16f, -2f to 14f, 12f to 18f, 4f to 4f, -10f to -14f
+            )
+            ZoneId.EMERALD_CASTLE -> listOf(
+                -12f to 14f, 12f to 14f, -14f to 4f, 14f to 4f, -10f to -6f,
+                10f to -6f, -12f to -16f, 12f to -16f, -6f to 22f, 6f to 22f
+            )
+            ZoneId.ROMINA_DUNGEON -> listOf(
+                -4.5f to -6f, 4.5f to -6f,
+                -5.0f to -24f, 5.0f to -24f,
+                -5.0f to -42f, 5.0f to -42f,
+                -5.0f to -60f, 5.0f to -60f,
+                -5.0f to -78f, 5.0f to -78f
+            )
+        }
+        spots.forEachIndexed { idx, (x, z) ->
+            val h = if (idx % 2 == 0) herbA else herbB
+            herbNodes.add(WorldHerbNode(uid = nextUid++, herbId = h.id, nameAr = h.nameAr, x = x, z = z))
+        }
+    }
+
+    private fun populateCrystalNodes(zone: ZoneId) {
+        val (crysA, crysB) = MiningAndSmithingCatalog.crystalsForZone(zone)
+        val spots: List<Pair<Float, Float>> = when (zone) {
+            ZoneId.ROMINA -> listOf(-14f to -12f, 14f to -12f, -20f to 6f, 21f to 4f, -6f to 19f, 7f to 18f)
+            ZoneId.EMERALD_FOREST -> listOf(-15f to 9f, 15f to 9f, -14f to -8f, 14f to -8f, 0f to -20f, 9f to -19f)
+            ZoneId.EMBER_CANYON -> listOf(-16f to 16f, 16f to 16f, -15f to 0f, 15f to 0f, -10f to -15f, 10f to -15f)
+            ZoneId.SNOW_VILLAGE -> listOf(-12f to 11f, 12f to 11f, -16f to -3f, 16f to -3f, -8f to -14f, 8f to -14f)
+            ZoneId.WINTER_VILLAGE -> listOf(-12f to 9f, 13f to 8f, -15f to -6f, 15f to -6f, -7f to -16f, 7f to -16f)
+            ZoneId.VOLCANO_ISLAND -> listOf(-17f to 4f, 16f to 5f, -12f to -8f, 12f to -8f, -4f to -18f, 6f to -17f)
+            ZoneId.EMERALD_CASTLE -> listOf(-13f to 9f, 13f to 9f, -14f to -2f, 14f to -2f, -9f to -12f, 9f to -12f)
+            ZoneId.ROMINA_DUNGEON -> listOf(-5.2f to -15f, 5.2f to -15f, -5.2f to -33f, 5.2f to -33f, -5.2f to -51f, 5.2f to -69f)
+        }
+        spots.forEachIndexed { idx, (x, z) ->
+            val c = if (idx % 2 == 0) crysA else crysB
+            crystalNodes.add(
+                WorldCrystalNode(
+                    uid = nextUid++,
+                    crystalId = c.id,
+                    nameAr = c.nameAr,
+                    requiredLevel = c.requiredMiningLevel,
+                    x = x,
+                    z = z
+                )
+            )
         }
     }
 
@@ -914,6 +1040,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 }
             }
 
+            updateBuffsAndHerbs(dt)
             updateHeroMovement(dt)
             updateProximity()
             updateMonsters(dt)
@@ -921,6 +1048,49 @@ class GameWorldSimulation(private val audio: GameAudio) {
             updateLootDrops(dt)
             updateParticles(dt)
             updatePopups(dt)
+        }
+    }
+
+    private fun updateBuffsAndHerbs(dt: Float) {
+        if (strBuffTimer > 0f) {
+            strBuffTimer = (strBuffTimer - dt).coerceAtLeast(0f)
+            if (strBuffTimer <= 0f) strBuffPct = 0
+        }
+        if (agiBuffTimer > 0f) {
+            agiBuffTimer = (agiBuffTimer - dt).coerceAtLeast(0f)
+            if (agiBuffTimer <= 0f) agiBuffPct = 0
+        }
+        if (sklBuffTimer > 0f) {
+            sklBuffTimer = (sklBuffTimer - dt).coerceAtLeast(0f)
+            if (sklBuffTimer <= 0f) sklBuffPct = 0
+        }
+        if (antidoteImmunityTimer > 0f) {
+            antidoteImmunityTimer = (antidoteImmunityTimer - dt).coerceAtLeast(0f)
+        }
+        if (!heroDead && poisonTimer > 0f) {
+            poisonTimer = (poisonTimer - dt).coerceAtLeast(0f)
+            poisonTickTimer += dt
+            if (poisonTickTimer >= 1.8f) {
+                poisonTickTimer = 0f
+                val pDmg = (heroMaxHp * 0.035f).toInt().coerceAtLeast(4)
+                damageHero(pDmg, isPoisonTick = true)
+            }
+        }
+        for (h in herbNodes) {
+            if (!h.available) {
+                h.respawnTimer -= dt
+                if (h.respawnTimer <= 0f) {
+                    h.available = true
+                }
+            }
+        }
+        for (c in crystalNodes) {
+            if (!c.available) {
+                c.respawnTimer -= dt
+                if (c.respawnTimer <= 0f) {
+                    c.available = true
+                }
+            }
         }
     }
 
@@ -975,7 +1145,8 @@ class GameWorldSimulation(private val audio: GameAudio) {
 
         val mLen = sqrt(moveX * moveX + moveZ * moveZ)
         if (mLen > 0.05f) {
-            val speed = heroClass.moveSpeed * (if (isMounted) 1.78f else 1.0f)
+            val agiMult = 1.0f + agiBuffPct / 100f
+            val speed = heroClass.moveSpeed * (if (isMounted) 1.78f else 1.0f) * agiMult
             val nx = moveX / mLen
             val nz = moveZ / mLen
             heroX += nx * speed * dt
@@ -1045,6 +1216,12 @@ class GameWorldSimulation(private val audio: GameAudio) {
             ?.takeIf { dist(heroX, heroZ, it.x, it.z) < 4.8f }
         nearbyPortal = portals.minByOrNull { dist(heroX, heroZ, it.x, it.z) }
             ?.takeIf { dist(heroX, heroZ, it.x, it.z) < 4.2f }
+        nearbyHerb = herbNodes.filter { it.available }
+            .minByOrNull { dist(heroX, heroZ, it.x, it.z) }
+            ?.takeIf { dist(heroX, heroZ, it.x, it.z) < 3.4f }
+        nearbyCrystal = crystalNodes.filter { it.available }
+            .minByOrNull { dist(heroX, heroZ, it.x, it.z) }
+            ?.takeIf { dist(heroX, heroZ, it.x, it.z) < 3.6f }
 
         // Purely informational floor indicator as the player physically walks up/down the stairs
         if (currentZone == ZoneId.ROMINA_DUNGEON) {
@@ -1055,6 +1232,98 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 callbacks?.onShowToast("الطابق $newFloor / 7 — ${spec.subtitleAr}")
             }
         }
+    }
+
+    fun harvestNearbyHerb(): String? {
+        val herbId = synchronized(lock) {
+            val node = nearbyHerb ?: return@synchronized null
+            if (!node.available) return@synchronized null
+            node.available = false
+            node.respawnTimer = 35f
+            val hy = TerrainMath.getHeight(currentZone, node.x, node.z) + 0.5f
+            spawnBurst(node.x, hy, node.z, 14, 0.35f, 1.0f, 0.52f)
+            spawnPopup("+1 ${node.nameAr}", node.x, hy + 1.2f, node.z, 0xFF86EFAC, false)
+            nearbyHerb = null
+            node.herbId
+        }
+        if (herbId != null) {
+            audio.playHeal()
+            callbacks?.onHerbCollected(herbId)
+        }
+        return herbId
+    }
+
+    fun mineNearbyCrystal(miningLevel: Int): String? {
+        val result = synchronized(lock) {
+            val node = nearbyCrystal ?: return@synchronized null
+            if (!node.available) return@synchronized null
+            if (miningLevel < node.requiredLevel) {
+                callbacks?.onShowToast("يتطلب مستوى التعدين ${node.requiredLevel} لجمع ${node.nameAr}")
+                return@synchronized null
+            }
+            node.available = false
+            node.respawnTimer = 42f
+            val cy = TerrainMath.getHeight(currentZone, node.x, node.z) + 0.55f
+            spawnBurst(node.x, cy, node.z, 18, 0.28f, 0.85f, 1.0f)
+            spawnPopup("+1 ${node.nameAr}", node.x, cy + 1.3f, node.z, 0xFF38BDF8, true)
+            nearbyCrystal = null
+            node.crystalId
+        }
+        if (result != null) {
+            audio.playGold()
+            callbacks?.onCrystalMined(result)
+        }
+        return result
+    }
+
+    fun applyPotionBuff(def: PotionDef) {
+        synchronized(lock) {
+            val hy = TerrainMath.getHeight(currentZone, heroX, heroZ) + 0.4f
+            when (def.effect) {
+                PotionEffect.STRENGTH -> {
+                    strBuffPct = def.buffPct
+                    strBuffTimer = def.durationSec
+                    strBuffTotal = def.durationSec
+                    spawnPopup("قوة +${def.buffPct}%", heroX, hy + 2.3f, heroZ, 0xFFFF9800, true)
+                    spawnBurst(heroX, hy + 0.9f, heroZ, 16, 1.0f, 0.52f, 0.16f)
+                }
+                PotionEffect.AGILITY -> {
+                    agiBuffPct = def.buffPct
+                    agiBuffTimer = def.durationSec
+                    agiBuffTotal = def.durationSec
+                    spawnPopup("رشاقة +${def.buffPct}%", heroX, hy + 2.3f, heroZ, 0xFFFFEB3B, true)
+                    spawnBurst(heroX, hy + 0.9f, heroZ, 16, 1.0f, 0.92f, 0.25f)
+                }
+                PotionEffect.SKILL -> {
+                    sklBuffPct = def.buffPct
+                    sklBuffTimer = def.durationSec
+                    sklBuffTotal = def.durationSec
+                    spawnPopup("مهارة +${def.buffPct}%", heroX, hy + 2.3f, heroZ, 0xFFD946EF, true)
+                    spawnBurst(heroX, hy + 0.9f, heroZ, 16, 0.85f, 0.28f, 0.96f)
+                }
+                PotionEffect.ANTIDOTE -> {
+                    poisonTimer = 0f
+                    poisonTickTimer = 0f
+                    antidoteImmunityTimer = def.durationSec
+                    antidoteImmunityTotal = def.durationSec
+                    if (def.restoreAmount > 0) {
+                        heroHp = (heroHp + def.restoreAmount).coerceAtMost(heroMaxHp)
+                    }
+                    spawnPopup("تم تطهير السم!", heroX, hy + 2.3f, heroZ, 0xFF4ADE80, true)
+                    spawnBurst(heroX, hy + 0.9f, heroZ, 18, 0.28f, 0.96f, 0.52f)
+                }
+                else -> {}
+            }
+        }
+    }
+
+    fun getActiveBuffsSnapshot(): List<ActiveBuff> {
+        val list = ArrayList<ActiveBuff>(4)
+        if (strBuffTimer > 0f) list.add(ActiveBuff(PotionEffect.STRENGTH, "قوة", strBuffPct, strBuffTimer, strBuffTotal))
+        if (agiBuffTimer > 0f) list.add(ActiveBuff(PotionEffect.AGILITY, "رشاقة", agiBuffPct, agiBuffTimer, agiBuffTotal))
+        if (sklBuffTimer > 0f) list.add(ActiveBuff(PotionEffect.SKILL, "مهارة", sklBuffPct, sklBuffTimer, sklBuffTotal))
+        if (antidoteImmunityTimer > 0f) list.add(ActiveBuff(PotionEffect.ANTIDOTE, "مناعة", 0, antidoteImmunityTimer, antidoteImmunityTotal))
+        return list
     }
 
     fun enterNearbyPortal() {
@@ -1071,7 +1340,8 @@ class GameWorldSimulation(private val audio: GameAudio) {
     private fun triggerBasicAttackInternal() {
         if (heroDead || basicAttackCooldown > 0f) return
         if (isMounted) isMounted = false
-        val target = ensureValidTarget() ?: findNearestAliveMonster(heroClass.attackRange + 5f)
+        val rangeLimit = heroClass.attackRange + 5f
+        val target = ensureValidTarget(rangeLimit) ?: findNearestAliveMonster(rangeLimit)
         if (target != null) {
             selectedMonsterUid = target.uid
             val dx = target.x - heroX
@@ -1161,16 +1431,19 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 spawnShockwave(heroX, hy, heroZ, skill.range, rColor.first, rColor.second, rColor.third)
                 spawnBurst(heroX, hy + 1.0f, heroZ, 26, rColor.first, rColor.second, rColor.third)
 
+                val sklMult = 1f + sklBuffPct / 100f
                 monsters.filter { it.alive && dist(heroX, heroZ, it.x, it.z) <= skill.range }.forEach { m ->
-                    val (dmg, isCrit) = computeDamage(heroAtk, m.defense, skill.damageMultiplier * lvlBoost)
+                    val (dmg, isCrit) = computeDamage(heroAtk, m.defense, skill.damageMultiplier * lvlBoost * sklMult)
                     applyDamageToMonster(m, dmg, isCrit)
                 }
             } else {
-                val target = ensureValidTarget() ?: findNearestAliveMonster(skill.range + 4f)
+                val rangeLimit = skill.range + 4f
+                val target = ensureValidTarget(rangeLimit) ?: findNearestAliveMonster(rangeLimit)
                 if (target != null) {
+                    val sklMult = 1f + sklBuffPct / 100f
                     selectedMonsterUid = target.uid
                     heroYaw = Math.toDegrees(atan2((target.x - heroX).toDouble(), (target.z - heroZ).toDouble())).toFloat()
-                    val (dmg, isCrit) = computeDamage(heroAtk, target.defense, skill.damageMultiplier * lvlBoost)
+                    val (dmg, isCrit) = computeDamage(heroAtk, target.defense, skill.damageMultiplier * lvlBoost * sklMult)
                     if (heroClass == HeroClass.FIGHTER) {
                         audio.playSlash()
                         spawnShockwave(target.x, TerrainMath.getHeight(currentZone, target.x, target.z) + 0.3f, target.z, 3.2f, 1.0f, 0.38f, 0.14f)
@@ -1276,13 +1549,17 @@ class GameWorldSimulation(private val audio: GameAudio) {
     private fun computeDamage(atk: Int, def: Int, mult: Float): Pair<Int, Boolean> {
         val isCrit = Random.nextFloat() < 0.22f
         val variance = 0.90f + Random.nextFloat() * 0.22f
-        val raw = (atk * mult * variance) - (def * 0.45f)
+        val strBoost = 1f + strBuffPct / 100f
+        val raw = (atk * strBoost * mult * variance) - (def * 0.45f)
         val dmg = raw.coerceAtLeast(4f).let { if (isCrit) it * 1.65f else it }.toInt()
         return dmg to isCrit
     }
 
     private fun applyDamageToMonster(m: MonsterEntity, dmg: Int, isCrit: Boolean) {
         if (!m.alive) return
+        if (selectedMonsterUid < 0 || ensureValidTarget(26f) == null) {
+            selectedMonsterUid = m.uid
+        }
         m.provoked = true
         m.hp -= dmg
         m.hitFlash = 1.0f
@@ -1332,6 +1609,13 @@ class GameWorldSimulation(private val audio: GameAudio) {
                 )
             )
             spawnShockwave(m.x, TerrainMath.getHeight(currentZone, m.x, m.z) + 0.15f, m.z, 2.8f, 1f, 0.85f, 0.2f)
+            // Alchemy monster drop chance (100% for bosses, 48% for normal monsters)
+            val eligibleDrops = AlchemyCatalog.dropsForMonster(m.type)
+            if (eligibleDrops.isNotEmpty() && (m.type.isBoss || Random.nextFloat() < 0.48f)) {
+                val chosenDrop = eligibleDrops.random()
+                spawnPopup("+1 ${chosenDrop.nameAr}", m.x, my + 0.8f, m.z, 0xFFFDE047, false)
+                callbacks?.onMaterialDropped(chosenDrop.id)
+            }
             callbacks?.onMonsterKilled(m.type, 0, xp, false) // gold awarded on orb pickup or auto-vacuum!
         }
     }
@@ -1423,6 +1707,16 @@ class GameWorldSimulation(private val audio: GameAudio) {
                     } else {
                         val dmg = (m.attack - heroDef * 0.45f).toInt().coerceAtLeast(2)
                         damageHero(dmg)
+                        if (antidoteImmunityTimer <= 0f && poisonTimer <= 0f &&
+                            (m.type == MonsterType.SHROOM || m.type == MonsterType.TREANT || m.type == MonsterType.LIZARD) &&
+                            Random.nextFloat() < 0.22f
+                        ) {
+                            poisonTimer = 10f
+                            poisonTickTimer = 0f
+                            val hy = TerrainMath.getHeight(currentZone, heroX, heroZ) + 2.4f
+                            spawnPopup("تسمّمت!", heroX, hy, heroZ, 0xFF4ADE80, false)
+                            callbacks?.onShowToast("تسمّمت! استخدم ترياق السموم لعلاجه")
+                        }
                     }
                 }
             } else {
@@ -1586,7 +1880,7 @@ class GameWorldSimulation(private val audio: GameAudio) {
         outPos[1] = z
     }
 
-    private fun damageHero(dmg: Int) {
+    private fun damageHero(dmg: Int, isPoisonTick: Boolean = false) {
         if (heroDead) return
         heroHp = (heroHp - dmg).coerceAtLeast(0)
         heroHitFlash = 1.0f
@@ -1735,8 +2029,10 @@ class GameWorldSimulation(private val audio: GameAudio) {
         popups.add(WorldFloatingPopup(nextPopupId++, text, x, y, z, color, isCrit))
     }
 
-    private fun ensureValidTarget(): MonsterEntity? {
-        return monsters.firstOrNull { it.uid == selectedMonsterUid && it.alive }
+    private fun ensureValidTarget(maxDist: Float = 26f): MonsterEntity? {
+        return monsters.firstOrNull {
+            it.uid == selectedMonsterUid && it.alive && dist(heroX, heroZ, it.x, it.z) <= maxDist
+        }
     }
 
     private fun findNearestAliveMonster(maxDist: Float): MonsterEntity? {
@@ -1770,6 +2066,18 @@ class GameWorldSimulation(private val audio: GameAudio) {
             val nx = ((d.x - heroX) / range).coerceIn(-0.95f, 0.95f)
             val nz = ((d.z - heroZ) / range).coerceIn(-0.95f, 0.95f)
             list.add(MinimapDot(nx, nz, 4))
+        }
+        for (h in herbNodes) {
+            if (!h.available) continue
+            val nx = ((h.x - heroX) / range).coerceIn(-0.95f, 0.95f)
+            val nz = ((h.z - heroZ) / range).coerceIn(-0.95f, 0.95f)
+            list.add(MinimapDot(nx, nz, 5))
+        }
+        for (c in crystalNodes) {
+            if (!c.available) continue
+            val nx = ((c.x - heroX) / range).coerceIn(-0.95f, 0.95f)
+            val nz = ((c.z - heroZ) / range).coerceIn(-0.95f, 0.95f)
+            list.add(MinimapDot(nx, nz, 6))
         }
         return list
     }

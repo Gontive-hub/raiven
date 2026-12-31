@@ -98,8 +98,6 @@
     <string name="shop_tab_enhance">تطوير السلاح</string>
     <string name="shop_buy">شراء</string>
     <string name="shop_enhance_btn">تطوير السلاح</string>
-    <string name="shop_hp_potion">جرعة صحة</string>
-    <string name="shop_mp_potion">جرعة طاقة</string>
 
     <!-- Map -->
     <string name="map_title">خريطة عالم رايفن</string>
