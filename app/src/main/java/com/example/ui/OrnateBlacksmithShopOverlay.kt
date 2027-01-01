@@ -81,6 +81,7 @@ import com.example.game.CraftSkillId
 import com.example.game.CraftSkillProgress
 import com.example.game.EquipSlot
 import com.example.game.ForgeMaterialDef
+import com.example.game.ForgeMaterialKind
 import com.example.game.ForgeRecipe
 import com.example.game.GameCatalog
 import com.example.game.ItemRarity
@@ -179,7 +180,7 @@ private sealed interface ShopEntry {
         override val priceText = "${def.shopPrice ?: 0}"
         override val borderColor = def.rarity.color
         override val iconRes: Int? = materialDrawableRes(def.id)
-        override val fallbackVector: ImageVector? = null
+        override val fallbackVector: ImageVector? = if (def.kind == ForgeMaterialKind.TOOL) Icons.Default.Build else null
         override val badgeText: String = "معك $owned"
     }
 
@@ -218,10 +219,10 @@ private sealed interface ShopEntry {
             item.isMaterialItem() -> materialDrawableRes(item.templateId)
             else -> null
         }
-        override val fallbackVector: ImageVector = if (item.isMaterialItem() || item.isHerbItem() || item.isPotionItem()) {
-            Icons.Default.Star
-        } else {
-            equipIcon(EquipSlot.fromId(item.slotId))
+        override val fallbackVector: ImageVector = when {
+            item.templateId == MiningAndSmithingCatalog.PICKAXE_TOOL_ID -> Icons.Default.Build
+            item.isMaterialItem() || item.isHerbItem() || item.isPotionItem() -> Icons.Default.Star
+            else -> equipIcon(EquipSlot.fromId(item.slotId))
         }
         override val badgeText: String? = when {
             item.isPotionItem() || item.isHerbItem() || item.isMaterialItem() -> "×${item.atkBonus}"
@@ -269,20 +270,29 @@ fun OrnateBlacksmithShopOverlay(
 
     val entries: List<ShopEntry> = remember(activeTab, smithSubMode, inventory, craftSkills, hero.gold) {
         when (activeTab) {
-            0 -> GameCatalog.itemTemplates
-                .filter { it.slot == EquipSlot.WEAPON && it.id != "wpn_starter" && it.id != "wpn_tenebra" }
-                .map { ShopEntry.WeaponOrArmor(it) }
+            0 -> buildList {
+                MiningAndSmithingCatalog.materialById(MiningAndSmithingCatalog.PICKAXE_TOOL_ID)?.let { pick ->
+                    add(ShopEntry.MatOffer(pick, materialCountForId(inventory, pick.id)))
+                }
+                GameCatalog.itemTemplates
+                    .filter { it.slot == EquipSlot.WEAPON && it.id != "wpn_starter" && it.id != "wpn_tenebra" }
+                    .forEach { add(ShopEntry.WeaponOrArmor(it)) }
+            }
 
             1 -> GameCatalog.itemTemplates
                 .filter { it.slot != EquipSlot.WEAPON && it.id != "arm_starter" }
                 .map { ShopEntry.WeaponOrArmor(it) }
 
             2 -> buildList {
+                // Place Pickaxe & starter forging materials FIRST on page 1 before potions
+                MiningAndSmithingCatalog.materials
+                    .filter { it.shopPrice != null }
+                    .sortedByDescending { it.kind == ForgeMaterialKind.TOOL }
+                    .forEach { mat ->
+                        add(ShopEntry.MatOffer(mat, materialCountForId(inventory, mat.id)))
+                    }
                 PotionCatalog.shopPotions.forEach { def ->
                     add(ShopEntry.PotionOffer(def, potionCountForTemplate(inventory, def.id)))
-                }
-                MiningAndSmithingCatalog.materials.filter { it.shopPrice != null }.forEach { mat ->
-                    add(ShopEntry.MatOffer(mat, materialCountForId(inventory, mat.id)))
                 }
             }
 
@@ -316,9 +326,9 @@ fun OrnateBlacksmithShopOverlay(
     }
 
     val dropdownText = when (activeTab) {
-        0 -> "الأسلحة • ${entries.size} معروض"
+        0 -> "الأسلحة وأداة التعدين • ${entries.size} معروض"
         1 -> "الدروع والخواتم • ${entries.size} معروض"
-        2 -> "البوشنات ومواد البداية"
+        2 -> "فأس التعدين والمواد والبوشنات"
         3 -> if (smithSubMode == 0) "صناعة المواد (من البلورات) ▾" else "تطوير العتاد (أسلحة ودروع) ▾"
         else -> "بيع من الحقيبة (${entries.size})"
     }
@@ -852,13 +862,24 @@ private fun ShopDetailCard(
                     }
 
                     is ShopEntry.MatOffer -> {
-                        Text(
-                            text = "مادة أساسية لتطوير الأسلحة والدروع (+1 إلى +3) عند الحداد.",
-                            color = TextPrimary,
-                            fontSize = 11.sp
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text("يمكنك أيضاً صناعتها من البلورات في تبويب الحداد لرفع مستوى الصياغة!", color = SunGold, fontSize = 10.sp)
+                        if (entry.def.kind == ForgeMaterialKind.TOOL) {
+                            Text(
+                                text = "أداة أساسية مطلوبة لاستخراج البلورات والمعادن داخل الكهوف.",
+                                color = ArcaneCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text("احتفظ بها في حقيبتك ثم اقترب من عروق البلورات داخل الكهف للتعدين.", color = SunGold, fontSize = 10.sp)
+                        } else {
+                            Text(
+                                text = "مادة أساسية لتطوير الأسلحة والدروع (+1 إلى +3) عند الحداد.",
+                                color = TextPrimary,
+                                fontSize = 11.sp
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text("يمكنك أيضاً صناعتها من البلورات في تبويب الحداد لرفع مستوى الصياغة!", color = SunGold, fontSize = 10.sp)
+                        }
                     }
 
                     is ShopEntry.ForgeCraft -> {
@@ -1070,10 +1091,12 @@ private fun IngredientChip(itemId: String, have: Int, need: Int) {
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (res != null) {
+                val oreTint = oreTintColor(itemId)
                 Image(
                     painter = painterResource(id = res),
                     contentDescription = MiningAndSmithingCatalog.anyItemName(itemId),
                     contentScale = ContentScale.Fit,
+                    colorFilter = oreTint?.let { androidx.compose.ui.graphics.ColorFilter.tint(it, androidx.compose.ui.graphics.BlendMode.Modulate) },
                     modifier = Modifier.size(20.dp)
                 )
             }

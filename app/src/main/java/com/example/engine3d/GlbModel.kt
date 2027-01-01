@@ -536,6 +536,169 @@ class GlbModel(
                                             weightB = 0f
                                         }
                                     }
+                                } else if (enableNpcRig && npcRigVariant == 7 && (joints0 == null || weights0 == null)) {
+                                    // Procedural 11-bone humanoid auto-rig for rotated stone_golem.glb
+                                    // World bounds after RootNode +90Y: X[-0.486, 0.500], Y[-0.484, 0.508], Z[-0.234, 0.244]
+                                    val gx = outPt[0]
+                                    val gy = outPt[1]
+                                    val ax = abs(gx)
+                                    val isRight = gx < 0f
+                                    when {
+                                        // Arms & forearms (outer sides above lower torso / past shoulder seam)
+                                        ax > 0.255f && gy > -0.32f -> {
+                                            val upperBone = if (isRight) HeroAnimator.BONE_R_ARM else HeroAnimator.BONE_L_ARM
+                                            val foreBone = if (isRight) HeroAnimator.BONE_R_FOREARM else HeroAnimator.BONE_L_FOREARM
+                                            if (gy < 0.09f) {
+                                                // Smooth elbow bend into forearm / massive stone fist
+                                                val fw = smooth01((0.09f - gy) / 0.14f)
+                                                boneA = foreBone.toFloat()
+                                                weightA = fw
+                                                boneB = upperBone.toFloat()
+                                                weightB = 1f - fw
+                                            } else {
+                                                val aw = smooth01((ax - 0.255f) / 0.09f)
+                                                boneA = upperBone.toFloat()
+                                                weightA = aw
+                                                boneB = HeroAnimator.BONE_SPINE.toFloat()
+                                                weightB = 1f - aw
+                                            }
+                                        }
+                                        // Legs & knees (below hip line)
+                                        gy < -0.075f -> {
+                                            val upLeg = if (isRight) HeroAnimator.BONE_R_UPLEG else HeroAnimator.BONE_L_UPLEG
+                                            val lowLeg = if (isRight) HeroAnimator.BONE_R_LEG else HeroAnimator.BONE_L_LEG
+                                            if (gy < -0.245f) {
+                                                val lw = smooth01((-0.245f - gy) / 0.12f)
+                                                boneA = lowLeg.toFloat()
+                                                weightA = lw
+                                                boneB = upLeg.toFloat()
+                                                weightB = 1f - lw
+                                            } else {
+                                                val uw = smooth01((-0.075f - gy) / 0.11f)
+                                                boneA = upLeg.toFloat()
+                                                weightA = uw
+                                                boneB = HeroAnimator.BONE_HIPS.toFloat()
+                                                weightB = 1f - uw
+                                            }
+                                        }
+                                        // Head / boulder brow
+                                        gy > 0.275f && ax < 0.185f -> {
+                                            val hw = smooth01((gy - 0.275f) / 0.10f)
+                                            boneA = HeroAnimator.BONE_HEAD.toFloat()
+                                            weightA = hw
+                                            boneB = HeroAnimator.BONE_SPINE.toFloat()
+                                            weightB = 1f - hw
+                                        }
+                                        // Massive stone chest blending cleanly down into hips
+                                        else -> {
+                                            val sw = smooth01((gy + 0.08f) / 0.18f)
+                                            boneA = HeroAnimator.BONE_SPINE.toFloat()
+                                            weightA = sw
+                                            boneB = HeroAnimator.BONE_HIPS.toFloat()
+                                            weightB = 1f - sw
+                                        }
+                                    }
+                                } else if (enableNpcRig && npcRigVariant in 8..11 && (joints0 == null || weights0 == null)) {
+                                    // Dedicated procedural 11-bone humanoid auto-rigs for the 4 Romina dungeon Golem bosses
+                                    val gx = outPt[0]
+                                    val gy = outPt[1]
+                                    val ax = abs(gx)
+                                    val isRight = gx < 0f
+                                    val upperArm = if (isRight) HeroAnimator.BONE_R_ARM else HeroAnimator.BONE_L_ARM
+                                    val foreArm = if (isRight) HeroAnimator.BONE_R_FOREARM else HeroAnimator.BONE_L_FOREARM
+                                    val upLeg = if (isRight) HeroAnimator.BONE_R_UPLEG else HeroAnimator.BONE_L_UPLEG
+                                    val lowLeg = if (isRight) HeroAnimator.BONE_R_LEG else HeroAnimator.BONE_L_LEG
+
+                                    if (npcRigVariant == 8) {
+                                        // rune_golem.glb: pure T-pose (X[-0.774, +0.774], Y[-0.500, +0.500])
+                                        when {
+                                            ax > 0.195f && gy > 0.17f -> {
+                                                if (ax > 0.41f) {
+                                                    val fw = smooth01((ax - 0.41f) / 0.10f)
+                                                    boneA = foreArm.toFloat(); weightA = fw
+                                                    boneB = upperArm.toFloat(); weightB = 1f - fw
+                                                } else {
+                                                    val aw = smooth01((ax - 0.195f) / 0.09f)
+                                                    boneA = upperArm.toFloat(); weightA = aw
+                                                    boneB = HeroAnimator.BONE_SPINE.toFloat(); weightB = 1f - aw
+                                                }
+                                            }
+                                            gy < -0.075f -> {
+                                                if (gy < -0.26f) {
+                                                    val lw = smooth01((-0.26f - gy) / 0.10f)
+                                                    boneA = lowLeg.toFloat(); weightA = lw
+                                                    boneB = upLeg.toFloat(); weightB = 1f - lw
+                                                } else {
+                                                    val uw = smooth01((-0.075f - gy) / 0.10f)
+                                                    boneA = upLeg.toFloat(); weightA = uw
+                                                    boneB = HeroAnimator.BONE_HIPS.toFloat(); weightB = 1f - uw
+                                                }
+                                            }
+                                            gy > 0.36f && ax < 0.19f -> {
+                                                val hw = smooth01((gy - 0.36f) / 0.08f)
+                                                boneA = HeroAnimator.BONE_HEAD.toFloat(); weightA = hw
+                                                boneB = HeroAnimator.BONE_SPINE.toFloat(); weightB = 1f - hw
+                                            }
+                                            else -> {
+                                                val sw = smooth01((gy + 0.07f) / 0.14f)
+                                                boneA = HeroAnimator.BONE_SPINE.toFloat(); weightA = sw
+                                                boneB = HeroAnimator.BONE_HIPS.toFloat(); weightB = 1f - sw
+                                            }
+                                        }
+                                    } else {
+                                        // Wide A-pose dungeon golems with exact per-model shoulder/elbow/fist bounds
+                                        val armX = when (npcRigVariant) {
+                                            9 -> 0.205f   // stone_plant_golem
+                                            10 -> 0.200f  // ice_golem_boss
+                                            else -> 0.205f // magma_golem
+                                        }
+                                        val armYMin = when (npcRigVariant) {
+                                            9 -> -0.27f
+                                            10 -> -0.37f
+                                            else -> -0.24f
+                                        }
+                                        val elbowY = when (npcRigVariant) {
+                                            9 -> 0.08f
+                                            10 -> 0.07f
+                                            else -> 0.10f
+                                        }
+                                        val kneeY = if (npcRigVariant == 9) -0.28f else -0.27f
+                                        val headY = if (npcRigVariant == 10) 0.28f else 0.30f
+                                        when {
+                                            ax > armX && gy > armYMin -> {
+                                                if (gy < elbowY) {
+                                                    val fw = smooth01((elbowY - gy) / 0.12f)
+                                                    boneA = foreArm.toFloat(); weightA = fw
+                                                    boneB = upperArm.toFloat(); weightB = 1f - fw
+                                                } else {
+                                                    val aw = smooth01((ax - armX) / 0.085f)
+                                                    boneA = upperArm.toFloat(); weightA = aw
+                                                    boneB = HeroAnimator.BONE_SPINE.toFloat(); weightB = 1f - aw
+                                                }
+                                            }
+                                            gy < -0.10f -> {
+                                                if (gy < kneeY) {
+                                                    val lw = smooth01((kneeY - gy) / 0.10f)
+                                                    boneA = lowLeg.toFloat(); weightA = lw
+                                                    boneB = upLeg.toFloat(); weightB = 1f - lw
+                                                } else {
+                                                    val uw = smooth01((-0.10f - gy) / 0.10f)
+                                                    boneA = upLeg.toFloat(); weightA = uw
+                                                    boneB = HeroAnimator.BONE_HIPS.toFloat(); weightB = 1f - uw
+                                                }
+                                            }
+                                            gy > headY && ax < 0.19f -> {
+                                                val hw = smooth01((gy - headY) / 0.09f)
+                                                boneA = HeroAnimator.BONE_HEAD.toFloat(); weightA = hw
+                                                boneB = HeroAnimator.BONE_SPINE.toFloat(); weightB = 1f - hw
+                                            }
+                                            else -> {
+                                                val sw = smooth01((gy + 0.09f) / 0.16f)
+                                                boneA = HeroAnimator.BONE_SPINE.toFloat(); weightA = sw
+                                                boneB = HeroAnimator.BONE_HIPS.toFloat(); weightB = 1f - sw
+                                            }
+                                        }
+                                    }
                                 }
 
                                 val nl = sqrt(outN[0] * outN[0] + outN[1] * outN[1] + outN[2] * outN[2]).coerceAtLeast(0.0001f)
@@ -757,6 +920,81 @@ class GlbModel(
                         norm(0.250f, 0.390f, 0.030f),   // 10 LeftLeg (+X)
                         norm(0.000f, 0.790f, 0.070f),   // 11 Unused
                         norm(0.000f, 0.790f, 0.070f)    // 12 Unused
+                    )
+                    7 -> arrayOf( // Stone Golem (rotated +90Y, X left/right ±0.49, Y -0.48..+0.51, Z front/back ±0.24)
+                        norm(0.000f, -0.085f, 0.000f),  // 0 Hips
+                        norm(0.000f, 0.065f, 0.000f),   // 1 Spine
+                        norm(0.000f, 0.320f, 0.015f),   // 2 Head
+                        norm(-0.265f, 0.255f, 0.000f),  // 3 RightArm (-X)
+                        norm(-0.355f, 0.035f, 0.000f),  // 4 RightForeArm (-X)
+                        norm(0.265f, 0.255f, 0.000f),   // 5 LeftArm (+X)
+                        norm(0.355f, 0.035f, 0.000f),   // 6 LeftForeArm (+X)
+                        norm(-0.185f, -0.115f, 0.000f), // 7 RightUpLeg (-X)
+                        norm(-0.215f, -0.305f, 0.000f), // 8 RightLeg (-X)
+                        norm(0.185f, -0.115f, 0.000f),  // 9 LeftUpLeg (+X)
+                        norm(0.215f, -0.305f, 0.000f),  // 10 LeftLeg (+X)
+                        norm(0.000f, -0.085f, 0.000f),  // 11 Unused
+                        norm(0.000f, -0.085f, 0.000f)   // 12 Unused
+                    )
+                    8 -> arrayOf( // Rune Golem (pure T-pose, X[-0.774,+0.774], Y[-0.500,+0.500])
+                        norm(0.000f, -0.075f, 0.000f),  // 0 Hips
+                        norm(0.000f, 0.100f, 0.000f),   // 1 Spine
+                        norm(0.000f, 0.370f, 0.000f),   // 2 Head
+                        norm(-0.210f, 0.300f, 0.000f),  // 3 RightArm (-X)
+                        norm(-0.450f, 0.300f, 0.000f),  // 4 RightForeArm (-X)
+                        norm(0.210f, 0.300f, 0.000f),   // 5 LeftArm (+X)
+                        norm(0.450f, 0.300f, 0.000f),   // 6 LeftForeArm (+X)
+                        norm(-0.145f, -0.100f, 0.000f), // 7 RightUpLeg (-X)
+                        norm(-0.165f, -0.285f, 0.000f), // 8 RightLeg (-X)
+                        norm(0.145f, -0.100f, 0.000f),  // 9 LeftUpLeg (+X)
+                        norm(0.165f, -0.285f, 0.000f),  // 10 LeftLeg (+X)
+                        norm(0.000f, -0.075f, 0.000f),  // 11 Unused
+                        norm(0.000f, -0.075f, 0.000f)   // 12 Unused
+                    )
+                    9 -> arrayOf( // Stone Plant Golem (wide A-pose, X[-0.495,+0.496], Y[-0.496,+0.496])
+                        norm(0.000f, -0.100f, 0.000f),  // 0 Hips
+                        norm(0.000f, 0.080f, 0.000f),   // 1 Spine
+                        norm(0.000f, 0.315f, -0.015f),  // 2 Head
+                        norm(-0.215f, 0.255f, 0.000f),  // 3 RightArm (-X)
+                        norm(-0.345f, 0.045f, 0.000f),  // 4 RightForeArm (-X)
+                        norm(0.215f, 0.255f, 0.000f),   // 5 LeftArm (+X)
+                        norm(0.345f, 0.045f, 0.000f),   // 6 LeftForeArm (+X)
+                        norm(-0.150f, -0.130f, 0.000f), // 7 RightUpLeg (-X)
+                        norm(-0.165f, -0.305f, 0.000f), // 8 RightLeg (-X)
+                        norm(0.150f, -0.130f, 0.000f),  // 9 LeftUpLeg (+X)
+                        norm(0.165f, -0.305f, 0.000f),  // 10 LeftLeg (+X)
+                        norm(0.000f, -0.100f, 0.000f),  // 11 Unused
+                        norm(0.000f, -0.100f, 0.000f)   // 12 Unused
+                    )
+                    10 -> arrayOf( // Ice Golem Boss (wide A-pose giant fists, X[-0.500,+0.500], Y[-0.487,+0.487])
+                        norm(0.000f, -0.100f, 0.000f),  // 0 Hips
+                        norm(0.000f, 0.075f, 0.000f),   // 1 Spine
+                        norm(0.000f, 0.295f, 0.005f),   // 2 Head
+                        norm(-0.210f, 0.235f, 0.000f),  // 3 RightArm (-X)
+                        norm(-0.345f, 0.030f, 0.000f),  // 4 RightForeArm (-X)
+                        norm(0.210f, 0.235f, 0.000f),   // 5 LeftArm (+X)
+                        norm(0.345f, 0.030f, 0.000f),   // 6 LeftForeArm (+X)
+                        norm(-0.150f, -0.130f, 0.000f), // 7 RightUpLeg (-X)
+                        norm(-0.175f, -0.295f, 0.000f), // 8 RightLeg (-X)
+                        norm(0.150f, -0.130f, 0.000f),  // 9 LeftUpLeg (+X)
+                        norm(0.175f, -0.295f, 0.000f),  // 10 LeftLeg (+X)
+                        norm(0.000f, -0.100f, 0.000f),  // 11 Unused
+                        norm(0.000f, -0.100f, 0.000f)   // 12 Unused
+                    )
+                    11 -> arrayOf( // Magma Golem (heavy pauldron A-pose, X[-0.483,+0.483], Y[-0.500,+0.500])
+                        norm(0.000f, -0.100f, 0.020f),  // 0 Hips
+                        norm(0.000f, 0.085f, 0.025f),   // 1 Spine
+                        norm(0.000f, 0.315f, 0.005f),   // 2 Head
+                        norm(-0.215f, 0.270f, 0.020f),  // 3 RightArm (-X)
+                        norm(-0.335f, 0.055f, 0.020f),  // 4 RightForeArm (-X)
+                        norm(0.215f, 0.270f, 0.020f),   // 5 LeftArm (+X)
+                        norm(0.335f, 0.055f, 0.020f),   // 6 LeftForeArm (+X)
+                        norm(-0.155f, -0.130f, 0.025f), // 7 RightUpLeg (-X)
+                        norm(-0.175f, -0.295f, 0.025f), // 8 RightLeg (-X)
+                        norm(0.155f, -0.130f, 0.025f),  // 9 LeftUpLeg (+X)
+                        norm(0.175f, -0.295f, 0.025f),  // 10 LeftLeg (+X)
+                        norm(0.000f, -0.100f, 0.020f),  // 11 Unused
+                        norm(0.000f, -0.100f, 0.020f)   // 12 Unused
                     )
                     else -> arrayOf( // Anime Boy Adventurer (Mixamo T-pose)
                         norm(0.0000f, 0.5521f, 0.0000f),   // 0 Hips

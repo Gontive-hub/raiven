@@ -43,8 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.InventoryItem
+import com.example.game.FarmCatalog
 import com.example.game.HERB_SLOT_ID
 import com.example.game.MATERIAL_SLOT_ID
+import com.example.game.MiningAndSmithingCatalog
 import com.example.game.POTION_SLOT_ID
 import com.example.game.QUICK_SLOT_COUNT
 import com.example.ui.theme.ArcaneCyan
@@ -111,10 +113,53 @@ fun materialDrawableRes(materialId: String): Int? = when (materialId) {
     "crys_purple_low" -> R.drawable.ic_crys_purple_low
     "crys_purple_med" -> R.drawable.ic_crys_purple_med
     "crys_purple_high" -> R.drawable.ic_crys_purple_high
+    // 4 Metallic Ores (Copper, Iron, Silver, Gold)
+    "ore_copper" -> R.drawable.ic_mat_ingot_low
+    "ore_iron" -> R.drawable.ic_mat_ingot_low
+    "ore_silver" -> R.drawable.ic_mat_ingot_med
+    "ore_gold" -> R.drawable.ic_mat_ingot_high
+    // 12 Tiered Monster Drops (Wolf Fang, Wolf Pelt, Mushroom Dust, Nitrates)
+    "drop_wolf_fang" -> R.drawable.ic_drop_wolf_fang
+    "drop_wolf_fang_med" -> R.drawable.ic_drop_wolf_fang_med
+    "drop_wolf_fang_rare" -> R.drawable.ic_drop_wolf_fang_rare
+    "drop_wolf_pelt_low" -> R.drawable.ic_drop_wolf_pelt_low
+    "drop_wolf_pelt_med" -> R.drawable.ic_drop_wolf_pelt_med
+    "drop_wolf_pelt_rare" -> R.drawable.ic_drop_wolf_pelt_rare
+    "drop_shroom_dust_low" -> R.drawable.ic_drop_shroom_dust_low
+    "drop_shroom_dust_med" -> R.drawable.ic_drop_shroom_dust_med
+    "drop_shroom_dust_rare" -> R.drawable.ic_drop_shroom_dust_rare
+    "drop_nitrate_low" -> R.drawable.ic_drop_nitrate_low
+    "drop_nitrate_med" -> R.drawable.ic_drop_nitrate_med
+    "drop_nitrate_rare" -> R.drawable.ic_drop_nitrate_rare
+    // 5 Exclusive Single-Monster Drops
+    "drop_grey_horn" -> R.drawable.ic_drop_grey_horn
+    "drop_magma_fang" -> R.drawable.ic_drop_magma_fang
+    "drop_fire_claw" -> R.drawable.ic_drop_fire_claw
+    "drop_frozen_claw" -> R.drawable.ic_drop_frozen_claw
+    "drop_bat_wings" -> R.drawable.ic_drop_bat_wings
+    // Mining Pickaxe Tool
+    MiningAndSmithingCatalog.PICKAXE_TOOL_ID -> R.drawable.ic_tool_pickaxe
+    // Farm Seeds & Harvested Crops
+    "seed_cabbage", "seed_carrot", "seed_potato" -> R.drawable.ic_herb_shadow_berries
+    "seed_wheat", "seed_pumpkin", "seed_melon" -> R.drawable.ic_herb_golden_wheat
+    "crop_cabbage" -> R.drawable.ic_herb_emerald_fern
+    "crop_wheat" -> R.drawable.ic_herb_golden_wheat
+    "crop_carrot" -> R.drawable.ic_herb_ember_root
+    "crop_potato" -> R.drawable.ic_herb_ember_root
+    "crop_pumpkin" -> R.drawable.ic_herb_fire_lotus
+    "crop_melon" -> R.drawable.ic_herb_red_leaf
     else -> null
 }
 
 fun crystalDrawableRes(crystalId: String): Int? = materialDrawableRes(crystalId)
+
+fun oreTintColor(itemId: String): Color? = when (itemId) {
+    MiningAndSmithingCatalog.ORE_COPPER_ID -> Color(0xFFD97736)
+    MiningAndSmithingCatalog.ORE_IRON_ID -> Color(0xFF94A3B8)
+    MiningAndSmithingCatalog.ORE_SILVER_ID -> Color(0xFFE2E8F0)
+    MiningAndSmithingCatalog.ORE_GOLD_ID -> Color(0xFFFACC15)
+    else -> FarmCatalog.cropById(itemId)?.uiColor ?: FarmCatalog.cropBySeedId(itemId)?.uiColor
+}
 
 fun InventoryItem.isPotionItem(): Boolean = slotId == POTION_SLOT_ID
 fun InventoryItem.isHerbItem(): Boolean = slotId == HERB_SLOT_ID
@@ -131,6 +176,9 @@ fun materialCountForId(inventory: List<InventoryItem>, dropId: String): Int =
 
 fun totalCrystalCount(inventory: List<InventoryItem>): Int =
     inventory.filter { it.slotId == MATERIAL_SLOT_ID && it.templateId.startsWith("crys_") }.sumOf { it.atkBonus }
+
+fun hasMiningPickaxe(inventory: List<InventoryItem>): Boolean =
+    inventory.any { it.templateId == MiningAndSmithingCatalog.PICKAXE_TOOL_ID && (it.atkBonus > 0 || it.isEquipped) }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

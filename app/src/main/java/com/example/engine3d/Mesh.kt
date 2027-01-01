@@ -536,8 +536,51 @@ object TerrainMath {
             ZoneId.VOLCANO_ISLAND -> volcanoWalls?.resolve(posXZ, radius)
             ZoneId.EMERALD_CASTLE -> resolveCastleCollision(posXZ, radius)
             ZoneId.ROMINA_DUNGEON -> RominaDungeonLayout.resolveHeroCollision(posXZ, radius)
+            ZoneId.ICE_CAVE -> resolveIceCaveCollision(posXZ, radius)
+            ZoneId.EMERALD_CAVE -> resolveEmeraldCaveCollision(posXZ, radius)
+            ZoneId.FARM -> {
+                val maxR = 21.5f - radius
+                val r = sqrt(posXZ[0] * posXZ[0] + posXZ[1] * posXZ[1])
+                if (r > maxR && r > 0.001f) {
+                    posXZ[0] = posXZ[0] / r * maxR
+                    posXZ[1] = posXZ[1] / r * maxR
+                }
+                pushOutCircle(posXZ, radius, -8.5f, -7.5f, 1.8f) // well cover
+                pushOutCircle(posXZ, radius, 9.5f, -6.5f, 2.0f)  // chicken coop
+            }
             else -> Unit
         }
+    }
+
+    private fun resolveIceCaveCollision(posXZ: FloatArray, radius: Float) {
+        // Keep hero inside the enclosed icy cliff perimeter
+        val maxR = 23.2f - radius
+        val r = sqrt(posXZ[0] * posXZ[0] + posXZ[1] * posXZ[1])
+        if (r > maxR && r > 0.001f) {
+            posXZ[0] = posXZ[0] / r * maxR
+            posXZ[1] = posXZ[1] / r * maxR
+        }
+        // Solid obstacles: explorer tent & big perimeter crystal pillars
+        pushOutCircle(posXZ, radius, -8.8f, 16.6f, 2.0f)
+        pushOutCircle(posXZ, radius, -11.5f, -11.5f, 1.8f)
+        pushOutCircle(posXZ, radius, 11.5f, -11.5f, 1.8f)
+        pushOutCircle(posXZ, radius, -12.5f, 4.0f, 1.6f)
+        pushOutCircle(posXZ, radius, 12.5f, 4.0f, 1.6f)
+    }
+
+    private fun resolveEmeraldCaveCollision(posXZ: FloatArray, radius: Float) {
+        val maxR = 23.2f - radius
+        val r = sqrt(posXZ[0] * posXZ[0] + posXZ[1] * posXZ[1])
+        if (r > maxR && r > 0.001f) {
+            posXZ[0] = posXZ[0] / r * maxR
+            posXZ[1] = posXZ[1] / r * maxR
+        }
+        // Mine support stone pillars & minecart
+        pushOutCircle(posXZ, radius, -10.5f, -10.5f, 1.6f)
+        pushOutCircle(posXZ, radius, 10.5f, -10.5f, 1.6f)
+        pushOutCircle(posXZ, radius, -11.5f, 5.5f, 1.5f)
+        pushOutCircle(posXZ, radius, 11.5f, 5.5f, 1.5f)
+        pushOutCircle(posXZ, radius, 0f, -1.0f, 1.5f)
     }
 
     private fun pushOutAabb(posXZ: FloatArray, radius: Float, minX: Float, maxX: Float, minZ: Float, maxZ: Float) {
@@ -599,12 +642,14 @@ object TerrainMath {
         val dist = sqrt(x * x + z * z)
         return when (zone) {
             ZoneId.ROMINA -> {
-                // Keep village plaza flat around origin
+                // Keep village plaza flat around origin and around the Ice Cave pit portal (-22, 16)
                 val flatBlend = ((dist - 11f) / 10f).coerceIn(0f, 1f)
+                val holeDist = sqrt((x + 22f) * (x + 22f) + (z - 16f) * (z - 16f))
+                val holeFlat = ((holeDist - 4.2f) / 4.2f).coerceIn(0f, 1f)
                 val hills = sin(x * 0.09f) * cos(z * 0.08f) * 1.4f +
                     sin((x + z) * 0.045f) * 1.2f
                 val rim = ((dist - 44f) / 14f).coerceAtLeast(0f).let { it * it * 5.2f }
-                hills * flatBlend + rim
+                hills * flatBlend * holeFlat + rim
             }
             ZoneId.EMERALD_FOREST -> {
                 val spawnFlat = ((sqrt((x * x) + (z - 22f) * (z - 22f)) - 8f) / 8f).coerceIn(0f, 1f)
@@ -641,6 +686,25 @@ object TerrainMath {
                 }
             }
             ZoneId.ROMINA_DUNGEON -> RominaDungeonLayout.sampleHeight(x, z)
+            ZoneId.ICE_CAVE -> {
+                // Flat walkable glacial cavern floor rising smoothly into rocky walls beyond r = 24
+                val rim = ((dist - 24.5f) / 10f).coerceAtLeast(0f).let { it * it * 4.5f }
+                val undul = sin(x * 0.14f) * cos(z * 0.14f) * 0.08f
+                undul * ((dist - 8f) / 12f).coerceIn(0f, 1f) + rim
+            }
+            ZoneId.EMERALD_CAVE -> {
+                // Flat subterranean emerald mine floor rising into stone cavern walls past r = 24.5
+                val rim = ((dist - 24.5f) / 9.5f).coerceAtLeast(0f).let { it * it * 4.8f }
+                val undul = sin(x * 0.18f) * cos(z * 0.16f) * 0.07f
+                undul * ((dist - 6f) / 12f).coerceIn(0f, 1f) + rim
+            }
+            ZoneId.FARM -> {
+                // Perfectly flat sunny meadow for the 4x4 farm plots with soft rolling hills beyond the fence
+                val hillBlend = ((dist - 19f) / 14f).coerceIn(0f, 1f)
+                val hills = (sin(x * 0.08f) + cos(z * 0.09f)) * 1.15f
+                val rim = ((dist - 28f) / 12f).coerceAtLeast(0f).let { it * it * 3.8f }
+                hills * hillBlend + rim
+            }
         }
     }
 
@@ -670,6 +734,14 @@ object TerrainMath {
                 } else if (kotlin.math.abs(x) < 2.9f && z in 9f..27f) {
                     // Ancient slate-stone path to South Portal (Romina Dungeon)
                     floatArrayOf(0.58f, 0.52f, 0.64f)
+                } else if (sqrt((x + 22f) * (x + 22f) + (z - 16f) * (z - 16f)) < 5.6f) {
+                    // Frosty stone rim framing the Ice Cave pit portal
+                    val hd = sqrt((x + 22f) * (x + 22f) + (z - 16f) * (z - 16f))
+                    if (hd < 2.5f) floatArrayOf(0.10f, 0.15f, 0.24f)
+                    else {
+                        val t = ((hd - 2.5f) / 3.1f).coerceIn(0f, 1f)
+                        floatArrayOf(0.62f * (1f - t) + 0.34f * t, 0.78f * (1f - t) + 0.62f * t, 0.90f * (1f - t) + 0.42f * t)
+                    }
                 } else {
                     val patch = (sin(x * 0.22f) * cos(z * 0.25f) * 0.5f + 0.5f)
                     if (y > 3.2f) {
@@ -736,6 +808,39 @@ object TerrainMath {
                 }
             }
             ZoneId.ROMINA_DUNGEON -> floatArrayOf(0.14f, 0.13f, 0.17f)
+            ZoneId.ICE_CAVE -> {
+                val pondDist = sqrt(x * x + (z + 2f) * (z + 2f))
+                val snowPath = kotlin.math.abs(x) < 2.6f && z in 4f..24f
+                val patch = sin(x * 0.24f) * cos(z * 0.22f) * 0.5f + 0.5f
+                when {
+                    pondDist < 6.4f -> floatArrayOf(0.32f, 0.66f, 0.88f)
+                    snowPath -> floatArrayOf(0.76f, 0.86f, 0.96f)
+                    y > 1.2f -> floatArrayOf(0.24f, 0.40f, 0.58f)
+                    else -> floatArrayOf(0.50f + patch * 0.14f, 0.66f + patch * 0.14f, 0.84f + patch * 0.10f)
+                }
+            }
+            ZoneId.EMERALD_CAVE -> {
+                val trackLane = kotlin.math.abs(x) < 2.4f && z in -16f..24f
+                val moss = sin(x * 0.28f + z * 0.22f) * 0.5f + 0.5f
+                val sanctumDist = sqrt(x * x + (z + 13.5f) * (z + 13.5f))
+                when {
+                    trackLane -> floatArrayOf(0.32f, 0.29f, 0.24f)
+                    sanctumDist < 5.6f -> floatArrayOf(0.14f, 0.36f, 0.29f)
+                    y > 1.2f -> floatArrayOf(0.14f, 0.20f, 0.18f)
+                    else -> floatArrayOf(0.17f + moss * 0.06f, 0.23f + moss * 0.09f, 0.20f + moss * 0.06f)
+                }
+            }
+            ZoneId.FARM -> {
+                val inBed = kotlin.math.abs(x) < 5.2f && kotlin.math.abs(z) < 5.2f
+                val onPath = (kotlin.math.abs(x) < 1.6f && z in 4.8f..17f) ||
+                    (kotlin.math.abs(z - 2.2f) < 1.2f && x in 4.8f..9.0f)
+                val patch = sin(x * 0.28f) * cos(z * 0.24f) * 0.5f + 0.5f
+                when {
+                    inBed -> floatArrayOf(0.38f + patch * 0.05f, 0.27f + patch * 0.04f, 0.16f)
+                    onPath -> floatArrayOf(0.68f + patch * 0.06f, 0.56f + patch * 0.04f, 0.36f)
+                    else -> floatArrayOf(0.28f + patch * 0.08f, 0.62f + patch * 0.10f, 0.24f + patch * 0.04f)
+                }
+            }
         }
     }
 

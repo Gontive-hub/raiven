@@ -25,7 +25,8 @@ data class MonsterDropDef(
     val tier: PotionTier,
     val rarity: ItemRarity,
     val sellValue: Int,
-    val sourceMonsters: Set<MonsterType>
+    val sourceMonsters: Set<MonsterType>,
+    val managedByKillCounter: Boolean = false
 )
 
 data class AlchemyRecipe(
@@ -74,32 +75,170 @@ object AlchemyCatalog {
         ZoneId.VOLCANO_ISLAND -> herbById("herb_ember_root")!! to herbById("herb_fire_lotus")!!
         ZoneId.EMERALD_CASTLE -> herbById("herb_purple_orchid")!! to herbById("herb_emerald_fern")!!
         ZoneId.ROMINA_DUNGEON -> herbById("herb_glow_mushroom")!! to herbById("herb_shadow_berries")!!
+        ZoneId.ICE_CAVE -> herbById("herb_frost_mint")!! to herbById("herb_crystal_flower")!!
+        ZoneId.EMERALD_CAVE -> herbById("herb_emerald_fern")!! to herbById("herb_glow_mushroom")!!
+        ZoneId.FARM -> herbById("herb_golden_wheat")!! to herbById("herb_emerald_fern")!!
     }
 
-    // Extensible Monster Drops (add future monster drops here effortlessly!)
+    // Tiered Monster Drops (matching ic_drop_*.png 2D icons + legacy alchemy ingredients)
     val monsterDrops: List<MonsterDropDef> = listOf(
+        // Wolf Fangs (Plains Wolf — Common: 1-2 kills, Medium: 5 kills, Rare: 10 kills)
         MonsterDropDef(
             id = "drop_wolf_fang",
             nameAr = "ناب الذئب",
             tier = PotionTier.LOW,
             rarity = ItemRarity.COMMON,
             sellValue = 18,
-            sourceMonsters = setOf(MonsterType.WOLF, MonsterType.SHROOM)
+            sourceMonsters = setOf(MonsterType.WOLF),
+            managedByKillCounter = true
         ),
         MonsterDropDef(
-            id = "drop_magma_fang",
-            nameAr = "ناب كلب الحمم",
+            id = "drop_wolf_fang_med",
+            nameAr = "ناب الذئب المصقول",
+            tier = PotionTier.MEDIUM,
+            rarity = ItemRarity.RARE,
+            sellValue = 40,
+            sourceMonsters = setOf(MonsterType.WOLF),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_wolf_fang_rare",
+            nameAr = "ناب الذئب الأثري",
+            tier = PotionTier.HIGH,
+            rarity = ItemRarity.EPIC,
+            sellValue = 85,
+            sourceMonsters = setOf(MonsterType.WOLF),
+            managedByKillCounter = true
+        ),
+        // Wolf Pelts (Plains Wolf — Common: 1-2 kills, Medium: 5 kills, Rare: 10 kills)
+        MonsterDropDef(
+            id = "drop_wolf_pelt_low",
+            nameAr = "جلد الذئب",
+            tier = PotionTier.LOW,
+            rarity = ItemRarity.COMMON,
+            sellValue = 20,
+            sourceMonsters = setOf(MonsterType.WOLF),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_wolf_pelt_med",
+            nameAr = "فرو الذئب الرمادي",
+            tier = PotionTier.MEDIUM,
+            rarity = ItemRarity.RARE,
+            sellValue = 44,
+            sourceMonsters = setOf(MonsterType.WOLF),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_wolf_pelt_rare",
+            nameAr = "فرو الذئب الذهبي",
+            tier = PotionTier.HIGH,
+            rarity = ItemRarity.EPIC,
+            sellValue = 90,
+            sourceMonsters = setOf(MonsterType.WOLF),
+            managedByKillCounter = true
+        ),
+        // Mushroom Dust (Mushroom Monster — Common: 1-2 kills, Medium: 5 kills, Rare: 10 kills)
+        MonsterDropDef(
+            id = "drop_shroom_dust_low",
+            nameAr = "غبار الفطر",
+            tier = PotionTier.LOW,
+            rarity = ItemRarity.COMMON,
+            sellValue = 16,
+            sourceMonsters = setOf(MonsterType.SHROOM),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_shroom_dust_med",
+            nameAr = "غبار الفطر المضيء",
             tier = PotionTier.MEDIUM,
             rarity = ItemRarity.RARE,
             sellValue = 38,
-            sourceMonsters = setOf(
-                MonsterType.MAGMA_HOUND,
-                MonsterType.LIZARD,
-                MonsterType.IMP,
-                MonsterType.EMBER_KNIGHT,
-                MonsterType.VULKAROS,
-                MonsterType.TREANT
-            )
+            sourceMonsters = setOf(MonsterType.SHROOM),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_shroom_dust_rare",
+            nameAr = "غبار الفطر الأرجواني",
+            tier = PotionTier.HIGH,
+            rarity = ItemRarity.EPIC,
+            sellValue = 82,
+            sourceMonsters = setOf(MonsterType.SHROOM),
+            managedByKillCounter = true
+        ),
+        // Nitrates (ALL monsters — tier depends on monster strength)
+        MonsterDropDef(
+            id = "drop_nitrate_low",
+            nameAr = "نترات خام",
+            tier = PotionTier.LOW,
+            rarity = ItemRarity.COMMON,
+            sellValue = 22,
+            sourceMonsters = MonsterType.entries.filter { it.tier == MonsterTier.WEAK }.toSet(),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_nitrate_med",
+            nameAr = "بلور النترات",
+            tier = PotionTier.MEDIUM,
+            rarity = ItemRarity.RARE,
+            sellValue = 50,
+            sourceMonsters = MonsterType.entries.filter { it.tier == MonsterTier.MEDIUM }.toSet(),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_nitrate_rare",
+            nameAr = "نترات الشمس النادرة",
+            tier = PotionTier.HIGH,
+            rarity = ItemRarity.EPIC,
+            sellValue = 110,
+            sourceMonsters = MonsterType.entries.filter { it.tier == MonsterTier.STRONG || it.tier == MonsterTier.BOSS }.toSet(),
+            managedByKillCounter = true
+        ),
+        // Exclusive single-monster drops (each drops ONLY from its assigned monster!)
+        MonsterDropDef(
+            id = "drop_grey_horn",
+            nameAr = "القرن الرمادي",
+            tier = PotionTier.MEDIUM,
+            rarity = ItemRarity.RARE,
+            sellValue = 48,
+            sourceMonsters = setOf(MonsterType.EMBER_KNIGHT),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_magma_fang",
+            nameAr = "الناب الناري",
+            tier = PotionTier.MEDIUM,
+            rarity = ItemRarity.RARE,
+            sellValue = 52,
+            sourceMonsters = setOf(MonsterType.MAGMA_HOUND),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_fire_claw",
+            nameAr = "المخلب الناري",
+            tier = PotionTier.HIGH,
+            rarity = ItemRarity.EPIC,
+            sellValue = 78,
+            sourceMonsters = setOf(MonsterType.VULKAROS),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_frozen_claw",
+            nameAr = "المخلب المتجمد",
+            tier = PotionTier.MEDIUM,
+            rarity = ItemRarity.RARE,
+            sellValue = 56,
+            sourceMonsters = setOf(MonsterType.ICE_MONSTER),
+            managedByKillCounter = true
+        ),
+        MonsterDropDef(
+            id = "drop_bat_wings",
+            nameAr = "أجنحة الخفاش",
+            tier = PotionTier.MEDIUM,
+            rarity = ItemRarity.RARE,
+            sellValue = 42,
+            sourceMonsters = setOf(MonsterType.IMP),
+            managedByKillCounter = true
         ),
         MonsterDropDef(
             id = "drop_ice_crystal",

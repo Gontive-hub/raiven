@@ -61,8 +61,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -191,6 +193,8 @@ fun OrnateInventoryOverlay(
     onUsePotion: (String) -> Unit = {},
     craftSkills: Map<CraftSkillId, CraftSkillProgress> = emptyMap(),
     onCraftAlchemyPotion: (AlchemyRecipe) -> Unit = {},
+    isPickaxeEquipped: Boolean = false,
+    onToggleEquipPickaxe: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onClose)
@@ -271,7 +275,28 @@ fun OrnateInventoryOverlay(
             val isCraftsTab = activeTab == InventoryFrameTab.CRAFTS
             val alchemyProg = craftSkills[CraftSkillId.ALCHEMY] ?: CraftSkillProgress()
 
-            if (isAlchemyTab || isCraftsTab) {
+            if (isCraftsTab) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {},
+                    contentAlignment = Alignment.Center
+                ) {
+                    OrnateCraftsPanel(
+                        craftSkills = craftSkills,
+                        onOpenAlchemy = { activeTab = InventoryFrameTab.ALCHEMY },
+                        onOpenBag = { activeTab = InventoryFrameTab.BAG },
+                        onClose = { activeTab = InventoryFrameTab.BAG },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                return@BoxWithConstraints
+            }
+
+            if (isAlchemyTab) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -299,14 +324,14 @@ fun OrnateInventoryOverlay(
                             BagSubTabPill(
                                 label = "الخيمياء (م.${alchemyProg.level})",
                                 icon = Icons.Default.Science,
-                                active = isAlchemyTab,
+                                active = true,
                                 accent = Color(0xFF4ADE80),
                                 tag = "subtab_alchemy"
                             ) { activeTab = InventoryFrameTab.ALCHEMY }
                             BagSubTabPill(
                                 label = "الحرفة",
                                 icon = Icons.Default.Build,
-                                active = isCraftsTab,
+                                active = false,
                                 accent = SunGoldBright,
                                 tag = "subtab_crafts"
                             ) { activeTab = InventoryFrameTab.CRAFTS }
@@ -319,27 +344,14 @@ fun OrnateInventoryOverlay(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isAlchemyTab) {
-                            AlchemyOverlay(
-                                hero = hero,
-                                inventory = inventory,
-                                alchemyProgress = alchemyProg,
-                                embeddedInBag = true,
-                                onCraft = onCraftAlchemyPotion,
-                                onClose = { activeTab = InventoryFrameTab.BAG }
-                            )
-                        } else {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                OrnateCraftsPanel(
-                                    craftSkills = craftSkills,
-                                    onOpenAlchemy = { activeTab = InventoryFrameTab.ALCHEMY },
-                                    onClose = { activeTab = InventoryFrameTab.BAG },
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 4.dp)
-                                )
-                            }
-                        }
+                        AlchemyOverlay(
+                            hero = hero,
+                            inventory = inventory,
+                            alchemyProgress = alchemyProg,
+                            embeddedInBag = true,
+                            onCraft = onCraftAlchemyPotion,
+                            onClose = { activeTab = InventoryFrameTab.BAG }
+                        )
                     }
                 }
                 return@BoxWithConstraints
@@ -478,6 +490,7 @@ fun OrnateInventoryOverlay(
                                     draggedItem = draggedItem,
                                     dragFingerRoot = dragFingerRoot,
                                     slotDropRects = slotDropRects,
+                                    isPickaxeEquipped = isPickaxeEquipped,
                                     onPaperDollPositioned = { paperDollDropRect = it },
                                     onBagPositioned = { bagDropRect = it },
                                     onSlotPositioned = { s, r -> slotDropRects[s] = r },
@@ -602,6 +615,8 @@ fun OrnateInventoryOverlay(
                                         } else if (selItem.isHerbItem() || selItem.isMaterialItem()) {
                                             MaterialQuickActionCard(
                                                 item = selItem,
+                                                isPickaxeEquipped = isPickaxeEquipped,
+                                                onToggleEquipPickaxe = onToggleEquipPickaxe,
                                                 onOpenAlchemy = {
                                                     selectedItem = null
                                                     activeTab = InventoryFrameTab.ALCHEMY
@@ -838,6 +853,7 @@ private fun BagTabOverlay(
     draggedItem: InventoryItem?,
     dragFingerRoot: Offset,
     slotDropRects: Map<EquipSlot, Rect>,
+    isPickaxeEquipped: Boolean = false,
     onPaperDollPositioned: (Rect) -> Unit,
     onBagPositioned: (Rect) -> Unit,
     onSlotPositioned: (EquipSlot, Rect) -> Unit,
@@ -931,6 +947,7 @@ private fun BagTabOverlay(
                 isDropTarget = false,
                 isHovered = false,
                 isBeingDragged = item != null && draggedItem?.id == item.id,
+                isPickaxeEquipped = isPickaxeEquipped,
                 testTag = if (item != null) "bag_slot_item_${item.id}" else "bag_slot_${pageStart + localIdx}",
                 onPositioned = {},
                 onTap = { onSelectItem(item) },
@@ -1011,6 +1028,7 @@ private fun OrnateSlotOverlay(
     isDropTarget: Boolean,
     isHovered: Boolean,
     isBeingDragged: Boolean,
+    isPickaxeEquipped: Boolean = false,
     testTag: String,
     onPositioned: (Rect) -> Unit,
     onTap: () -> Unit,
@@ -1074,13 +1092,60 @@ private fun OrnateSlotOverlay(
                 contentAlignment = Alignment.Center
             ) {
                 val imgRes = potionRes ?: herbRes ?: matRes
+                val oreTint = if (item.isMaterialItem()) oreTintColor(item.templateId) else null
+                val isPickaxeItem = item.templateId == MiningAndSmithingCatalog.PICKAXE_TOOL_ID
                 if (imgRes != null) {
                     Image(
                         painter = painterResource(id = imgRes),
                         contentDescription = item.nameAr,
                         contentScale = ContentScale.Fit,
+                        colorFilter = oreTint?.let { ColorFilter.tint(it, BlendMode.Modulate) },
                         modifier = Modifier.fillMaxSize(0.88f)
                     )
+                    if (isPickaxeItem && isPickaxeEquipped) {
+                        Text(
+                            text = "مُركَّب",
+                            color = Color(0xFF4ADE80),
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 1.dp, top = 0.dp)
+                                .background(Color(0xDD0A2E1A), RoundedCornerShape(3.dp))
+                                .padding(horizontal = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = "${item.atkBonus}",
+                        color = SunGoldBright,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 2.dp, bottom = 0.dp)
+                            .background(Color(0xBB0E0C0A), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 2.dp)
+                    )
+                } else if (isPickaxeItem) {
+                    Icon(
+                        Icons.Default.Build,
+                        contentDescription = item.nameAr,
+                        tint = if (isPickaxeEquipped) Color(0xFF4ADE80) else ArcaneCyan,
+                        modifier = Modifier.size((frameW.value * 0.072f).coerceIn(17f, 28f).dp)
+                    )
+                    if (isPickaxeEquipped) {
+                        Text(
+                            text = "مُركَّب",
+                            color = Color(0xFF4ADE80),
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 1.dp, top = 0.dp)
+                                .background(Color(0xDD0A2E1A), RoundedCornerShape(3.dp))
+                                .padding(horizontal = 2.dp)
+                        )
+                    }
                     Text(
                         text = "${item.atkBonus}",
                         color = SunGoldBright,
@@ -1389,6 +1454,8 @@ private fun ItemQuickActionCard(
 @Composable
 private fun MaterialQuickActionCard(
     item: InventoryItem,
+    isPickaxeEquipped: Boolean = false,
+    onToggleEquipPickaxe: () -> Unit = {},
     onOpenAlchemy: () -> Unit,
     onSell: () -> Unit,
     onDismiss: () -> Unit
@@ -1399,12 +1466,14 @@ private fun MaterialQuickActionCard(
         item.isMaterialItem() -> materialDrawableRes(item.templateId)
         else -> null
     }
+    val oreTint = if (item.isMaterialItem()) oreTintColor(item.templateId) else null
+    val isPickaxe = item.templateId == MiningAndSmithingCatalog.PICKAXE_TOOL_ID
     val isForgeOrCrystal = item.isMaterialItem() &&
         (MiningAndSmithingCatalog.isCrystalId(item.templateId) || MiningAndSmithingCatalog.isForgeMaterialId(item.templateId))
     Surface(
         color = StoneCardElevated,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.3.dp, rarity.color),
+        border = BorderStroke(1.3.dp, if (isPickaxe) ArcaneCyan else rarity.color),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1421,7 +1490,15 @@ private fun MaterialQuickActionCard(
                         painter = painterResource(id = iconRes),
                         contentDescription = item.nameAr,
                         contentScale = ContentScale.Fit,
+                        colorFilter = oreTint?.let { ColorFilter.tint(it, BlendMode.Modulate) },
                         modifier = Modifier.size(32.dp)
+                    )
+                } else if (isPickaxe) {
+                    Icon(
+                        Icons.Default.Build,
+                        contentDescription = item.nameAr,
+                        tint = if (isPickaxeEquipped) Color(0xFF4ADE80) else ArcaneCyan,
+                        modifier = Modifier.size(24.dp)
                     )
                 } else {
                     Icon(Icons.Default.Star, contentDescription = item.nameAr, tint = rarity.color, modifier = Modifier.size(24.dp))
@@ -1429,7 +1506,7 @@ private fun MaterialQuickActionCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "${item.nameAr} (×${item.atkBonus})",
-                        color = rarity.color,
+                        color = if (isPickaxe) ArcaneCyan else rarity.color,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -1437,7 +1514,10 @@ private fun MaterialQuickActionCard(
                     )
                     Text(
                         text = when {
+                            isPickaxe -> "أداة تعدين — استخدمها لاستخراج المعادن من الكهوف"
                             item.isHerbItem() -> "مكون خيمياء — ادمجه من قائمة الخيمياء"
+                            com.example.game.FarmCatalog.isFarmSeedId(item.templateId) -> "بذور زراعة — ازرعها في مربعات المزرعة المحروثة"
+                            com.example.game.FarmCatalog.isFarmCropId(item.templateId) -> "محصول طازج — يمكنك بيعه لدى تاجر البذور"
                             isForgeOrCrystal -> "مادة تعدين أو صياغة — استخدمها عند الحداد"
                             else -> "غنائم وحوش — مكون لصنع الجرعات"
                         },
@@ -1457,22 +1537,46 @@ private fun MaterialQuickActionCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
-                    onClick = onOpenAlchemy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF15803D),
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(30.dp)
-                        .testTag("material_open_alchemy_button")
-                ) {
-                    Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(13.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("الخيمياء", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (!isPickaxe) {
+                    Button(
+                        onClick = onOpenAlchemy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF15803D),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp)
+                            .testTag("material_open_alchemy_button")
+                    ) {
+                        Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("الخيمياء", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Button(
+                        onClick = onToggleEquipPickaxe,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isPickaxeEquipped) Color(0xFF991B1B) else Color(0xFF0369A1),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp)
+                            .testTag("toggle_equip_pickaxe_button")
+                    ) {
+                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isPickaxeEquipped) "إزالة الفأس" else "تركيب الفأس",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 OutlinedButton(
                     onClick = onSell,

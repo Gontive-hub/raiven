@@ -10,7 +10,8 @@ enum class CrystalColor(val id: String, val nameAr: String) {
 enum class ForgeMaterialKind(val labelAr: String) {
     INGOT("سبيكة معدن"),
     SCROLL("لفافة تطوير"),
-    HAMMER("مطرقة حدادة")
+    HAMMER("مطرقة حدادة"),
+    TOOL("أداة تعدين")
 }
 
 data class CrystalDef(
@@ -21,7 +22,8 @@ data class CrystalDef(
     val requiredMiningLevel: Int,
     val xpReward: Int,
     val rarity: ItemRarity,
-    val sellValue: Int
+    val sellValue: Int,
+    val isOre: Boolean = false
 )
 
 data class ForgeMaterialDef(
@@ -61,7 +63,13 @@ data class EnhanceRequirements(
 )
 
 object MiningAndSmithingCatalog {
-    // 12 Mineable Crystals (4 colors x Low / Medium / High) matching ic_crys_*.png
+    const val PICKAXE_TOOL_ID = "tool_pickaxe"
+    const val ORE_COPPER_ID = "ore_copper"
+    const val ORE_IRON_ID = "ore_iron"
+    const val ORE_SILVER_ID = "ore_silver"
+    const val ORE_GOLD_ID = "ore_gold"
+
+    // 12 Mineable Crystals (4 colors x Low / Medium / High) + 4 Metallic Ores (Copper, Iron, Silver, Gold)
     val crystals: List<CrystalDef> = listOf(
         // Blue (Sapphire)
         CrystalDef("crys_blue_low", "شظية ياقوت أزرق", CrystalColor.BLUE, PotionTier.LOW, 1, 20, ItemRarity.COMMON, 16),
@@ -78,10 +86,15 @@ object MiningAndSmithingCatalog {
         // Purple (Amethyst)
         CrystalDef("crys_purple_low", "شظية جمشت بنفسجية", CrystalColor.PURPLE, PotionTier.LOW, 1, 20, ItemRarity.COMMON, 16),
         CrystalDef("crys_purple_med", "بلورة جمشت سحرية", CrystalColor.PURPLE, PotionTier.MEDIUM, 3, 40, ItemRarity.RARE, 38),
-        CrystalDef("crys_purple_high", "نجمة جمشت ملكية", CrystalColor.PURPLE, PotionTier.HIGH, 5, 70, ItemRarity.EPIC, 75)
+        CrystalDef("crys_purple_high", "نجمة جمشت ملكية", CrystalColor.PURPLE, PotionTier.HIGH, 5, 70, ItemRarity.EPIC, 75),
+        // Metallic Ores (Copper, Iron, Silver, Gold)
+        CrystalDef(ORE_COPPER_ID, "معدن النحاس", CrystalColor.RED, PotionTier.LOW, 1, 18, ItemRarity.COMMON, 18, isOre = true),
+        CrystalDef(ORE_IRON_ID, "معدن الحديد", CrystalColor.BLUE, PotionTier.LOW, 1, 24, ItemRarity.COMMON, 26, isOre = true),
+        CrystalDef(ORE_SILVER_ID, "معدن الفضة", CrystalColor.BLUE, PotionTier.MEDIUM, 2, 42, ItemRarity.RARE, 48, isOre = true),
+        CrystalDef(ORE_GOLD_ID, "معدن الذهب", CrystalColor.GREEN, PotionTier.HIGH, 4, 68, ItemRarity.EPIC, 88, isOre = true)
     )
 
-    // 9 Blacksmith Forging & Upgrade Materials matching ic_mat_*.png
+    // 9 Blacksmith Forging & Upgrade Materials matching ic_mat_*.png + Mining Pickaxe
     val materials: List<ForgeMaterialDef> = listOf(
         // Ingots (Low / Med / High)
         ForgeMaterialDef("mat_ingot_low", "سبيكة حديد", ForgeMaterialKind.INGOT, PotionTier.LOW, ItemRarity.COMMON, 22, shopPrice = 55),
@@ -94,12 +107,18 @@ object MiningAndSmithingCatalog {
         // Blacksmith Hammers (Low / Med / High)
         ForgeMaterialDef("mat_hammer_low", "مطرقة حداد متينة", ForgeMaterialKind.HAMMER, PotionTier.LOW, ItemRarity.COMMON, 30, shopPrice = 80),
         ForgeMaterialDef("mat_hammer_med", "مطرقة رونية زرقاء", ForgeMaterialKind.HAMMER, PotionTier.MEDIUM, ItemRarity.RARE, 70),
-        ForgeMaterialDef("mat_hammer_high", "مطرقة الجحيم الأسطورية", ForgeMaterialKind.HAMMER, PotionTier.HIGH, ItemRarity.EPIC, 145)
+        ForgeMaterialDef("mat_hammer_high", "مطرقة الجحيم الأسطورية", ForgeMaterialKind.HAMMER, PotionTier.HIGH, ItemRarity.EPIC, 145),
+        // Mining Pickaxe Tool (required & equippable to mine minerals/crystals in caves)
+        ForgeMaterialDef(PICKAXE_TOOL_ID, "فأس التعدين", ForgeMaterialKind.TOOL, PotionTier.LOW, ItemRarity.RARE, 25, shopPrice = 50)
     )
 
-    // Recipes to craft materials using mined Crystals (and lower ingots for hammers)
+    // Recipes to craft materials using mined Crystals & Ores
     val recipes: List<ForgeRecipe> = listOf(
-        // Ingots (Smithing)
+        // Ingots smelted from mined metallic ores
+        ForgeRecipe("mat_ingot_low", CraftSkillId.SMITHING, 1, 20, 12, listOf(ForgeIngredient(ORE_IRON_ID, 1), ForgeIngredient(ORE_COPPER_ID, 1))),
+        ForgeRecipe("mat_ingot_med", CraftSkillId.SMITHING, 2, 38, 32, listOf(ForgeIngredient(ORE_SILVER_ID, 2), ForgeIngredient("mat_ingot_low", 1))),
+        ForgeRecipe("mat_ingot_high", CraftSkillId.SMITHING, 4, 68, 70, listOf(ForgeIngredient(ORE_GOLD_ID, 2), ForgeIngredient("mat_ingot_med", 1))),
+        // Ingots refined from crystals (alternative path)
         ForgeRecipe("mat_ingot_low", CraftSkillId.SMITHING, 1, 22, 15, listOf(ForgeIngredient("crys_blue_low", 2))),
         ForgeRecipe("mat_ingot_med", CraftSkillId.SMITHING, 3, 42, 40, listOf(ForgeIngredient("crys_blue_med", 2), ForgeIngredient("mat_ingot_low", 1))),
         ForgeRecipe("mat_ingot_high", CraftSkillId.SMITHING, 5, 72, 85, listOf(ForgeIngredient("crys_blue_high", 2), ForgeIngredient("mat_ingot_med", 1))),
@@ -113,16 +132,66 @@ object MiningAndSmithingCatalog {
         ForgeRecipe("mat_hammer_high", CraftSkillId.SMITHING, 5, 82, 115, listOf(ForgeIngredient("crys_red_high", 2), ForgeIngredient("mat_ingot_high", 1)))
     )
 
-    // 2 dedicated mineable crystal veins per zone
-    fun crystalsForZone(zone: ZoneId): Pair<CrystalDef, CrystalDef> = when (zone) {
-        ZoneId.ROMINA -> crystalById("crys_blue_low")!! to crystalById("crys_green_low")!!
-        ZoneId.EMERALD_FOREST -> crystalById("crys_green_low")!! to crystalById("crys_purple_low")!!
-        ZoneId.EMBER_CANYON -> crystalById("crys_red_med")!! to crystalById("crys_purple_med")!!
-        ZoneId.SNOW_VILLAGE -> crystalById("crys_blue_med")!! to crystalById("crys_green_med")!!
-        ZoneId.WINTER_VILLAGE -> crystalById("crys_blue_med")!! to crystalById("crys_red_low")!!
-        ZoneId.VOLCANO_ISLAND -> crystalById("crys_red_high")!! to crystalById("crys_purple_high")!!
-        ZoneId.EMERALD_CASTLE -> crystalById("crys_green_high")!! to crystalById("crys_blue_high")!!
-        ZoneId.ROMINA_DUNGEON -> crystalById("crys_purple_high")!! to crystalById("crys_red_high")!!
+    // Crystal & Ore veins ONLY spawn inside caves/dungeons (by floor depth)
+    fun crystalsForCaveFloor(floor: Int): Pair<CrystalDef, CrystalDef> = when (floor) {
+        1 -> crystalById(ORE_COPPER_ID)!! to crystalById("crys_blue_low")!!
+        2 -> crystalById(ORE_IRON_ID)!! to crystalById("crys_green_low")!!
+        3 -> crystalById("crys_red_low")!! to crystalById("crys_purple_low")!!
+        4 -> crystalById(ORE_SILVER_ID)!! to crystalById("crys_blue_med")!!
+        5 -> crystalById("crys_green_med")!! to crystalById("crys_purple_med")!!
+        6 -> crystalById(ORE_GOLD_ID)!! to crystalById("crys_red_high")!!
+        else -> crystalById(ORE_GOLD_ID)!! to crystalById("crys_purple_high")!!
+    }
+
+    fun crystalsForZone(zone: ZoneId): List<CrystalDef> = if (zone.isCave) {
+        crystals
+    } else {
+        emptyList()
+    }
+
+    fun iceCaveVeinCrystals(): List<CrystalDef> = listOf(
+        crystalById("crys_blue_low")!!,
+        crystalById("crys_red_low")!!,
+        crystalById(ORE_COPPER_ID)!!,
+        crystalById("crys_blue_med")!!,
+        crystalById("crys_green_low")!!,
+        crystalById(ORE_IRON_ID)!!,
+        crystalById("crys_purple_low")!!,
+        crystalById("crys_purple_med")!!,
+        crystalById(ORE_SILVER_ID)!!,
+        crystalById("crys_blue_high")!!,
+        crystalById("crys_red_med")!!,
+        crystalById("crys_purple_high")!!,
+        crystalById(ORE_GOLD_ID)!!,
+        crystalById("crys_green_med")!!
+    )
+
+    fun emeraldCaveVeinCrystals(): List<CrystalDef> = listOf(
+        // All 4 colors x 3 sizes (Low/Med/High) + Copper/Iron/Silver/Gold ores
+        crystalById("crys_green_low")!!,
+        crystalById("crys_blue_low")!!,
+        crystalById(ORE_COPPER_ID)!!,
+        crystalById("crys_red_low")!!,
+        crystalById("crys_purple_low")!!,
+        crystalById(ORE_IRON_ID)!!,
+        crystalById("crys_green_med")!!,
+        crystalById("crys_blue_med")!!,
+        crystalById(ORE_SILVER_ID)!!,
+        crystalById("crys_red_med")!!,
+        crystalById("crys_purple_med")!!,
+        crystalById(ORE_GOLD_ID)!!,
+        crystalById("crys_green_high")!!,
+        crystalById("crys_blue_high")!!,
+        crystalById("crys_red_high")!!,
+        crystalById("crys_purple_high")!!
+    )
+
+    fun hitsRequiredForMineral(crystalId: String): Int {
+        val def = crystalById(crystalId) ?: return 2
+        return when (def.tier) {
+            PotionTier.LOW -> 2
+            PotionTier.MEDIUM, PotionTier.HIGH -> 3
+        }
     }
 
     // Requirements to enhance ANY Weapon, Armor, Helm, or Ring by +1
@@ -156,8 +225,22 @@ object MiningAndSmithingCatalog {
     fun crystalById(id: String): CrystalDef? = crystals.firstOrNull { it.id == id }
     fun materialById(id: String): ForgeMaterialDef? = materials.firstOrNull { it.id == id }
     fun anyItemName(id: String): String = crystalById(id)?.nameAr ?: materialById(id)?.nameAr ?: AlchemyCatalog.herbById(id)?.nameAr ?: id
-    fun anyItemSellValue(id: String): Int = crystalById(id)?.sellValue ?: materialById(id)?.sellValue ?: AlchemyCatalog.dropById(id)?.sellValue ?: 15
-    fun anyItemRarity(id: String): ItemRarity = crystalById(id)?.rarity ?: materialById(id)?.rarity ?: AlchemyCatalog.dropById(id)?.rarity ?: ItemRarity.COMMON
+    fun anyItemSellValue(id: String): Int =
+        crystalById(id)?.sellValue
+            ?: materialById(id)?.sellValue
+            ?: AlchemyCatalog.dropById(id)?.sellValue
+            ?: FarmCatalog.cropById(id)?.cropSellValue
+            ?: FarmCatalog.cropBySeedId(id)?.let { (it.seedCost / 2).coerceAtLeast(1) }
+            ?: 15
+
+    fun anyItemRarity(id: String): ItemRarity =
+        crystalById(id)?.rarity
+            ?: materialById(id)?.rarity
+            ?: AlchemyCatalog.dropById(id)?.rarity
+            ?: FarmCatalog.cropById(id)?.rarity
+            ?: FarmCatalog.cropBySeedId(id)?.rarity
+            ?: ItemRarity.COMMON
     fun isCrystalId(id: String): Boolean = crystalById(id) != null
+    fun isOreId(id: String): Boolean = crystalById(id)?.isOre == true
     fun isForgeMaterialId(id: String): Boolean = materialById(id) != null
 }

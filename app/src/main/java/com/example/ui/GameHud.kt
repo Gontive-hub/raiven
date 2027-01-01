@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FlashOn
@@ -59,6 +60,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -73,8 +75,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
@@ -98,10 +102,13 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.HeroSave
 import com.example.data.local.InventoryItem
+import com.example.game.FarmCatalog
+import com.example.game.FarmPlotStage
 import com.example.game.GameCatalog
 import com.example.game.GamePanel
 import com.example.game.HeroClass
 import com.example.game.HudSnapshot
+import com.example.game.NpcRole
 import com.example.game.QUICK_SLOT_COUNT
 import com.example.ui.theme.ArcaneBlue
 import com.example.ui.theme.ArcaneCyan
@@ -146,10 +153,18 @@ fun GameHudOverlay(
     onQuickSlotLongClick: (Int) -> Unit = {},
     onHarvestHerb: () -> Unit = {},
     onMineCrystal: () -> Unit = {},
+    onCollectLoot: (Int?) -> Unit = {},
+    isPickaxeEquipped: Boolean = false,
+    onTillFarmPlot: () -> Unit = {},
+    onPlantSeed: (String) -> Unit = {},
+    onHarvestFarmPlot: () -> Unit = {},
+    onOpenSeedShop: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val heroClass = HeroClass.fromId(hero.heroClassId)
     val density = LocalDensity.current
+    val hasPickaxe = remember(inventory) { hasMiningPickaxe(inventory) }
+    val pickaxeReady = hasPickaxe && (isPickaxeEquipped || snapshot.isPickaxeEquipped)
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val fullW = constraints.maxWidth.toFloat()
@@ -162,14 +177,20 @@ fun GameHudOverlay(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopStart
             ) {
-                // Live world Herb Nodes rendered with the exact extracted plant PNGs
+                // Nearby gatherable herb label only (no 2D plant PNG image stamped on the ground; real 3D glowing plants render in world space)
                 snapshot.herbMarkers.forEach { hm ->
-                    val res = herbDrawableRes(hm.herbId)
-                    if (res != null) {
+                    if (hm.isNearby) {
                         key("herb_${hm.uid}") {
                             val px = (hm.screenX * fullW).roundToInt()
                             val py = (hm.screenY * fullH).roundToInt()
-                            val sz = (44f * hm.scale).coerceIn(22f, 56f).dp
+                            val herbColor = when (hm.herbId) {
+                                "herb_red_leaf", "herb_fire_lotus" -> Color(0xFFFF6B4A)
+                                "herb_golden_wheat" -> Color(0xFFFDE047)
+                                "herb_ember_root" -> Color(0xFFFB923C)
+                                "herb_glow_mushroom", "herb_frost_mint", "herb_crystal_flower" -> Color(0xFF7DD3FC)
+                                "herb_purple_orchid", "herb_shadow_berries" -> Color(0xFFC084FC)
+                                else -> Color(0xFF4ADE80)
+                            }
                             Box(
                                 modifier = Modifier
                                     .layout { measurable, constraints ->
@@ -178,51 +199,48 @@ fun GameHudOverlay(
                                             placeable.place(px - placeable.width / 2, py - placeable.height)
                                         }
                                     }
-                                    .then(if (hm.isNearby) Modifier.clickable { onHarvestHerb() } else Modifier),
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onHarvestHerb() },
                                 contentAlignment = Alignment.BottomCenter
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    if (hm.isNearby) {
-                                        Text(
-                                            text = hm.nameAr,
-                                            color = Color(0xFF86EFAC),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1f), 3f))
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sz)
-                                            .then(
-                                                if (hm.isNearby) {
-                                                    Modifier.border(1.5.dp, Color(0xCC4ADE80), CircleShape)
-                                                        .background(Color(0x4422C55E), CircleShape)
-                                                } else Modifier
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Image(
-                                            painter = painterResource(id = res),
-                                            contentDescription = hm.nameAr,
-                                            contentScale = ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize(0.92f)
-                                        )
-                                    }
+                                Surface(
+                                    color = Color(0xCC0D1B18),
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, herbColor.copy(alpha = 0.78f))
+                                ) {
+                                    Text(
+                                        text = hm.nameAr,
+                                        color = herbColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1f), 3f))
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // Live world mineable Crystal Veins rendered with extracted crystal PNGs
+                // Nearby cave crystal/ore label only (no 2D stone PNG image stamped on top of the 3D crystal)
                 snapshot.crystalMarkers.forEach { cm ->
-                    val res = crystalDrawableRes(cm.crystalId)
-                    if (res != null) {
+                    if (cm.isNearby) {
                         key("crys_${cm.uid}") {
                             val px = (cm.screenX * fullW).roundToInt()
                             val py = (cm.screenY * fullH).roundToInt()
-                            val sz = (48f * cm.scale).coerceIn(24f, 60f).dp
+                            val oreTint = oreTintColor(cm.crystalId)
+                            val labelText = when {
+                                snapshot.isMining -> "طرق ${snapshot.miningHitsDone}/${snapshot.miningHitsTotal}"
+                                !hasPickaxe -> "${cm.nameAr} (يتطلب فأس)"
+                                !pickaxeReady -> "ركّب الفأس: ${cm.nameAr}"
+                                else -> "${cm.nameAr} (م.${cm.requiredLevel})"
+                            }
+                            val labelColor = when {
+                                !hasPickaxe -> Color(0xFFFBBF24)
+                                !pickaxeReady -> Color(0xFFFDE047)
+                                oreTint != null -> oreTint
+                                else -> Color(0xFF7DD3FC)
+                            }
                             Box(
                                 modifier = Modifier
                                     .layout { measurable, constraints ->
@@ -231,38 +249,95 @@ fun GameHudOverlay(
                                             placeable.place(px - placeable.width / 2, py - placeable.height)
                                         }
                                     }
-                                    .then(if (cm.isNearby) Modifier.clickable { onMineCrystal() } else Modifier),
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onMineCrystal() },
                                 contentAlignment = Alignment.BottomCenter
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    if (cm.isNearby) {
-                                        Text(
-                                            text = "${cm.nameAr} (م.${cm.requiredLevel})",
-                                            color = Color(0xFF7DD3FC),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1f), 3f))
-                                        )
+                                Surface(
+                                    color = Color(0xCC0D1824),
+                                    shape = RoundedCornerShape(999.dp),
+                                    border = BorderStroke(1.dp, labelColor.copy(alpha = 0.72f))
+                                ) {
+                                    Text(
+                                        text = labelText,
+                                        color = labelColor,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1f), 3f)),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Ground Monster Loot Drops (collectible only by player choice/tap)
+                snapshot.lootMarkers.forEach { lm ->
+                    val matIconRes = lm.dropMaterialId?.let { materialDrawableRes(it) }
+                    val accentColor = when {
+                        lm.dropMaterialId != null -> lm.rarity?.color ?: Color(0xFF4ADE80)
+                        lm.rarity != null -> lm.rarity.color
+                        else -> SunGoldBright
+                    }
+                    key("loot_${lm.uid}") {
+                        val px = (lm.screenX * fullW).roundToInt()
+                        val py = (lm.screenY * fullH).roundToInt()
+                        Box(
+                            modifier = Modifier
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                                    layout(0, 0) {
+                                        placeable.place(px - placeable.width / 2, py - placeable.height)
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sz)
-                                            .then(
-                                                if (cm.isNearby) {
-                                                    Modifier
-                                                        .border(1.5.dp, Color(0xCC38BDF8), CircleShape)
-                                                        .background(Color(0x440EA5E9), CircleShape)
-                                                } else Modifier
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                                }
+                                .minimumInteractiveComponentSize()
+                                .clickable { onCollectLoot(lm.uid) }
+                                .testTag("world_loot_${lm.uid}"),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Surface(
+                                color = if (lm.isNearby) Color(0xEC2B1A0B) else Color(0xCC120D08),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(
+                                    if (lm.isNearby) 1.5.dp else 1.dp,
+                                    accentColor.copy(alpha = if (lm.isNearby) 0.95f else 0.72f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (matIconRes != null) {
+                                        val matTint = lm.dropMaterialId?.let { oreTintColor(it) }
                                         Image(
-                                            painter = painterResource(id = res),
-                                            contentDescription = cm.nameAr,
+                                            painter = painterResource(id = matIconRes),
+                                            contentDescription = lm.labelAr,
                                             contentScale = ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize(0.92f)
+                                            colorFilter = matTint?.let { ColorFilter.tint(it, BlendMode.Modulate) },
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (lm.goldAmount > 0 && lm.rarity == null) {
+                                                Icons.Default.Star
+                                            } else {
+                                                Icons.Default.ShoppingBag
+                                            },
+                                            contentDescription = lm.labelAr,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(12.dp)
                                         )
                                     }
+                                    Text(
+                                        text = lm.labelAr,
+                                        color = accentColor,
+                                        fontSize = if (lm.isNearby) 10.sp else 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1f), 2f))
+                                    )
                                 }
                             }
                         }
@@ -643,25 +718,53 @@ fun GameHudOverlay(
                 }
             }
 
-            // Contextual Interact / Gather Herb / Mine Crystal / Portal / Ornate NPC Talk Bar
+            // Contextual Interact / Gather Herb / Mine Crystal / Pick Loot / Portal / Ornate NPC Talk Bar
             val nearbyCrystalName = snapshot.nearbyCrystalName
             val nearbyCrystalReq = snapshot.nearbyCrystalReqLevel
             val nearbyHerbName = snapshot.nearbyHerbName
+            val nearbyLootLabel = snapshot.nearbyLootLabel
+            val nearbyLootUid = snapshot.nearbyLootUid
             val nearbyPortal = snapshot.nearbyPortal
             val nearbyNpc = snapshot.nearbyNpcName
-            if (nearbyCrystalName != null || nearbyHerbName != null || nearbyPortal != null) {
+            if (nearbyCrystalName != null || nearbyHerbName != null || nearbyLootLabel != null || nearbyPortal != null) {
                 val (bgCol, borderCol, labelTxt, actionFn) = when {
-                    nearbyCrystalName != null -> QuadContext(
-                        Color(0xE60C4A6E),
-                        Color(0xFF38BDF8),
-                        "تعدين: $nearbyCrystalName (م.$nearbyCrystalReq)",
-                        onMineCrystal
-                    )
+                    nearbyCrystalName != null -> when {
+                        snapshot.isMining -> QuadContext(
+                            Color(0xE60B4A6E),
+                            Color(0xFF7DD3FC),
+                            "جاري التعدين (${snapshot.miningHitsDone}/${snapshot.miningHitsTotal}): $nearbyCrystalName",
+                            onMineCrystal
+                        )
+                        !hasPickaxe -> QuadContext(
+                            Color(0xE65C2D0C),
+                            Color(0xFFF59E0B),
+                            "يتطلب شراء فأس التعدين: $nearbyCrystalName",
+                            onMineCrystal
+                        )
+                        !pickaxeReady -> QuadContext(
+                            Color(0xE61E3A5F),
+                            Color(0xFFFDE047),
+                            "اضغط لتركيب الفأس: $nearbyCrystalName",
+                            onMineCrystal
+                        )
+                        else -> QuadContext(
+                            Color(0xE60C4A6E),
+                            Color(0xFF38BDF8),
+                            "تعدين بالفأس: $nearbyCrystalName (م.$nearbyCrystalReq)",
+                            onMineCrystal
+                        )
+                    }
                     nearbyHerbName != null -> QuadContext(
                         Color(0xE614532D),
                         Color(0xFF4ADE80),
                         "جمع: $nearbyHerbName",
                         onHarvestHerb
+                    )
+                    nearbyLootLabel != null -> QuadContext(
+                        Color(0xE64A2C0A),
+                        SunGoldBright,
+                        "التقاط: $nearbyLootLabel",
+                        { onCollectLoot(nearbyLootUid) }
                     )
                     else -> QuadContext(
                         Color(0xE60B4F6C),
@@ -669,6 +772,12 @@ fun GameHudOverlay(
                         "انتقال: ${nearbyPortal!!.labelAr}",
                         onEnterPortal
                     )
+                }
+                val contextIcon = when {
+                    nearbyCrystalName != null -> Icons.Default.Build
+                    nearbyHerbName != null -> Icons.Default.AutoAwesome
+                    nearbyLootLabel != null -> Icons.Default.ShoppingBag
+                    else -> Icons.Default.Explore
                 }
                 Surface(
                     color = bgCol,
@@ -686,7 +795,7 @@ fun GameHudOverlay(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            if (nearbyPortal != null) Icons.Default.Explore else Icons.Default.Storefront,
+                            contextIcon,
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
@@ -698,11 +807,146 @@ fun GameHudOverlay(
                         )
                     }
                 }
+            } else if (snapshot.nearbyFarmPlotIndex != null && snapshot.nearbyFarmPlotStage != null) {
+                val stage = snapshot.nearbyFarmPlotStage
+                val cropName = snapshot.nearbyFarmPlotCropName ?: "محصول"
+                when (stage) {
+                    FarmPlotStage.EMPTY -> {
+                        Surface(
+                            color = Color(0xE6452C14),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.5.dp, Color(0xFFF59E0B)),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 148.dp)
+                                .clickable { onTillFarmPlot() }
+                                .testTag("farm_till_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.Build, contentDescription = null, tint = Color(0xFFFDE68A), modifier = Modifier.size(18.dp))
+                                Text("حرث المربع", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    FarmPlotStage.TILLED -> {
+                        val ownedSeeds = remember(inventory) {
+                            FarmCatalog.crops.filter { materialCountForId(inventory, it.seedId) > 0 }
+                        }
+                        if (ownedSeeds.isEmpty()) {
+                            Surface(
+                                color = Color(0xE62E2212),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.5.dp, SunGold),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 148.dp)
+                                    .clickable { onOpenSeedShop() }
+                                    .testTag("farm_buy_seeds_hint")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.Storefront, contentDescription = null, tint = SunGoldBright, modifier = Modifier.size(18.dp))
+                                    Text("لا توجد بذور • اشترِ من تاجر البذور", color = SunGoldBright, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        } else {
+                            Surface(
+                                color = Color(0xE6162611),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.4.dp, Color(0xFF84CC16)),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 144.dp, start = 12.dp, end = 12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    ownedSeeds.take(4).forEach { crop ->
+                                        val qty = materialCountForId(inventory, crop.seedId)
+                                        Surface(
+                                            color = Color(0xFF28421B),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, crop.uiColor.copy(alpha = 0.8f)),
+                                            modifier = Modifier
+                                                .clickable { onPlantSeed(crop.seedId) }
+                                                .testTag("farm_plant_${crop.seedId}")
+                                        ) {
+                                            Text(
+                                                text = "ازرع ${crop.nameAr} ($qty)",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    FarmPlotStage.GROWING -> {
+                        Surface(
+                            color = Color(0xE6143318),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.4.dp, Color(0xFF4ADE80)),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 148.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color(0xFF86EFAC), modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "ينمو $cropName... ${snapshot.nearbyFarmPlotRemainingSec}ث",
+                                    color = Color(0xFFDCFCE7),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                    FarmPlotStage.READY -> {
+                        Surface(
+                            color = Color(0xE64D3107),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.8.dp, SunGoldBright),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 148.dp)
+                                .clickable { onHarvestFarmPlot() }
+                                .testTag("farm_harvest_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.Star, contentDescription = null, tint = SunGoldBright, modifier = Modifier.size(18.dp))
+                                Text("حصاد $cropName!", color = SunGoldBright, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
             } else if (nearbyNpc != null) {
                 // Exact ornate wooden & bronze NPC Talk Bar (hud_npc_talk_bar.png: 640x202)
                 val barW = 248.dp
                 val barH = barW / (640f / 202f)
-                val talkRoleLabel = if (snapshot.nearbyNpcRole == com.example.game.NpcRole.BLACKSMITH) "متجر" else "تحدث • قبول"
+                val talkRoleLabel = when (snapshot.nearbyNpcRole) {
+                    NpcRole.BLACKSMITH -> "متجر"
+                    NpcRole.SEED_MERCHANT -> "متجر البذور"
+                    else -> "تحدث • قبول"
+                }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Box(
                         modifier = Modifier

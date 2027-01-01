@@ -129,10 +129,37 @@ enum class ZoneId(
         subtitleAr = "7 طوابق متصلة بدرج صعود",
         recommendedLevel = 4,
         worldRadius = 155f
+    ),
+    ICE_CAVE(
+        id = "ICE_CAVE",
+        nameAr = "كهف الجليد",
+        subtitleAr = "تفرع قرية رومينا — غني بالبلورات والمعادن",
+        recommendedLevel = 12,
+        worldRadius = 34f
+    ),
+    EMERALD_CAVE(
+        id = "EMERALD_CAVE",
+        nameAr = "كهف الزمرد",
+        subtitleAr = "منجم غابة الزمرد — ذهب وفضة وحديد ونحاس وبلورات",
+        recommendedLevel = 9,
+        worldRadius = 34f
+    ),
+    FARM(
+        id = "FARM",
+        nameAr = "المزرعة",
+        subtitleAr = "أرض زراعية خصبة — احرث وازرع واحصد",
+        recommendedLevel = 1,
+        worldRadius = 26f
     );
 
     val isRominaDungeon: Boolean
         get() = this == ROMINA_DUNGEON
+
+    val isCave: Boolean
+        get() = this == ROMINA_DUNGEON || this == ICE_CAVE || this == EMERALD_CAVE
+
+    val isFarm: Boolean
+        get() = this == FARM
 
     companion object {
         fun fromId(id: String): ZoneId = entries.firstOrNull { it.id == id } ?: ROMINA
@@ -211,7 +238,7 @@ enum class MonsterType(
     ),
     IMP(
         id = "IMP",
-        nameAr = "عفريت الغابة",
+        nameAr = "خفاش الغابة",
         maxHp = 240,
         attack = 24,
         defense = 9,
@@ -300,6 +327,21 @@ enum class MonsterType(
         scale = 1.42f,
         tier = MonsterTier.STRONG
     ),
+    STONE_GOLEM(
+        id = "STONE_GOLEM",
+        nameAr = "عملاق الحجر",
+        maxHp = 440,
+        attack = 38,
+        defense = 18,
+        xpReward = 195,
+        goldMin = 75,
+        goldMax = 120,
+        moveSpeed = 3.4f,
+        aggroRange = 11.5f,
+        attackRange = 3.1f,
+        scale = 1.35f,
+        tier = MonsterTier.STRONG
+    ),
     MAGMA_HOUND(
         id = "MAGMA_HOUND",
         nameAr = "كلب الحمم",
@@ -328,6 +370,70 @@ enum class MonsterType(
         aggroRange = 16.0f,
         attackRange = 5.0f,
         scale = 2.0f,
+        tier = MonsterTier.BOSS,
+        isBoss = true
+    ),
+    RUNE_GOLEM(
+        id = "RUNE_GOLEM",
+        nameAr = "غولم الرون",
+        maxHp = 980,
+        attack = 56,
+        defense = 24,
+        xpReward = 460,
+        goldMin = 180,
+        goldMax = 290,
+        moveSpeed = 3.5f,
+        aggroRange = 14.5f,
+        attackRange = 3.8f,
+        scale = 1.62f,
+        tier = MonsterTier.BOSS,
+        isBoss = true
+    ),
+    STONE_PLANT_GOLEM(
+        id = "STONE_PLANT_GOLEM",
+        nameAr = "غولم النبات الصخري",
+        maxHp = 1180,
+        attack = 64,
+        defense = 28,
+        xpReward = 560,
+        goldMin = 220,
+        goldMax = 350,
+        moveSpeed = 3.4f,
+        aggroRange = 14.5f,
+        attackRange = 3.9f,
+        scale = 1.68f,
+        tier = MonsterTier.BOSS,
+        isBoss = true
+    ),
+    ICE_GOLEM_BOSS(
+        id = "ICE_GOLEM_BOSS",
+        nameAr = "غولم الجليد",
+        maxHp = 1420,
+        attack = 72,
+        defense = 32,
+        xpReward = 680,
+        goldMin = 280,
+        goldMax = 430,
+        moveSpeed = 3.6f,
+        aggroRange = 15.0f,
+        attackRange = 4.0f,
+        scale = 1.72f,
+        tier = MonsterTier.BOSS,
+        isBoss = true
+    ),
+    MAGMA_GOLEM(
+        id = "MAGMA_GOLEM",
+        nameAr = "غولم الحمم",
+        maxHp = 1780,
+        attack = 84,
+        defense = 36,
+        xpReward = 920,
+        goldMin = 380,
+        goldMax = 620,
+        moveSpeed = 3.8f,
+        aggroRange = 16.0f,
+        attackRange = 4.2f,
+        scale = 1.82f,
         tier = MonsterTier.BOSS,
         isBoss = true
     )
@@ -424,7 +530,7 @@ object PotionCatalog {
     fun byId(id: String): PotionDef? = all.firstOrNull { it.id == id }
 }
 
-enum class NpcRole { QUEST_GUIDE, BLACKSMITH }
+enum class NpcRole { QUEST_GUIDE, BLACKSMITH, SEED_MERCHANT }
 
 enum class NpcAppearance { ADVENTURER, SWORDSMAN, SCHOOL_BOY }
 
@@ -450,7 +556,7 @@ data class PortalDef(
 )
 
 enum class GamePanel {
-    NONE, INVENTORY, QUESTS, SKILLS, SHOP, MAP, NPC_QUEST
+    NONE, INVENTORY, QUESTS, SKILLS, SHOP, MAP, NPC_QUEST, SEED_SHOP
 }
 
 data class FloatingText(
@@ -502,6 +608,18 @@ data class WorldCrystalMarker(
     val scale: Float
 )
 
+data class WorldLootMarker(
+    val uid: Int,
+    val labelAr: String,
+    val goldAmount: Int,
+    val rarity: ItemRarity?,
+    val dropMaterialId: String?,
+    val screenX: Float,
+    val screenY: Float,
+    val isNearby: Boolean,
+    val scale: Float
+)
+
 data class MinimapDot(
     val normX: Float,
     val normZ: Float,
@@ -531,15 +649,26 @@ data class HudSnapshot(
     val nearbyCrystalUid: Int? = null,
     val nearbyCrystalName: String? = null,
     val nearbyCrystalReqLevel: Int = 1,
+    val nearbyLootUid: Int? = null,
+    val nearbyLootLabel: String? = null,
+    val nearbyFarmPlotIndex: Int? = null,
+    val nearbyFarmPlotStage: FarmPlotStage? = null,
+    val nearbyFarmPlotCropName: String? = null,
+    val nearbyFarmPlotRemainingSec: Long = 0L,
     val floatingTexts: List<FloatingText> = emptyList(),
     val worldLabels: List<WorldLabel> = emptyList(),
     val herbMarkers: List<WorldHerbMarker> = emptyList(),
     val crystalMarkers: List<WorldCrystalMarker> = emptyList(),
+    val lootMarkers: List<WorldLootMarker> = emptyList(),
     val minimapDots: List<MinimapDot> = emptyList(),
     val activeBuffs: List<ActiveBuff> = emptyList(),
     val isPoisoned: Boolean = false,
     val isAutoHunt: Boolean = false,
     val isMounted: Boolean = false,
+    val isPickaxeEquipped: Boolean = false,
+    val isMining: Boolean = false,
+    val miningHitsDone: Int = 0,
+    val miningHitsTotal: Int = 0,
     val isDead: Boolean = false,
     val activeToast: String? = null
 )
@@ -588,8 +717,8 @@ object GameCatalog {
         ),
         QuestDef(
             id = "q_imp",
-            titleAr = "أرواح غابة الزمرد",
-            descAr = "تخلص من 5 من عفاريت الغابة في غابة الزمرد",
+            titleAr = "خفافيش غابة الزمرد",
+            descAr = "تخلص من 5 من خفافيش الغابة في غابة الزمرد",
             targetMonster = MonsterType.IMP,
             requiredCount = 5,
             xpReward = 480,
@@ -716,6 +845,15 @@ object GameCatalog {
             // Floor 4 checkpoint merchant on the South-West corner of Floor 4 (y = 11.88m)
             NpcDef("npc_dungeon_smith", "تاجر السرداب", "إمدادات وتطوير منتصف السرداب", NpcRole.BLACKSMITH, -6.8f, -57.5f, 130f, NpcAppearance.SWORDSMAN)
         )
+        ZoneId.ICE_CAVE -> listOf(
+            NpcDef("npc_ice_cave_trader", "تاجر الكهف", "فأس التعدين ومستلزمات الجليد", NpcRole.BLACKSMITH, -4.8f, 17.5f, 130f, NpcAppearance.ADVENTURER)
+        )
+        ZoneId.EMERALD_CAVE -> listOf(
+            NpcDef("npc_emerald_cave_trader", "تاجر المنجم", "فأس التعدين وصهر المعادن", NpcRole.BLACKSMITH, 4.8f, 17.5f, -135f, NpcAppearance.SWORDSMAN)
+        )
+        ZoneId.FARM -> listOf(
+            NpcDef("npc_farm_merchant", "تاجر البذور", "بذور الزراعة ومستلزمات المزرعة", NpcRole.SEED_MERCHANT, 7.6f, 2.2f, -110f, NpcAppearance.SCHOOL_BOY)
+        )
     }
 
     fun getZonePortals(zone: ZoneId): List<PortalDef> = when (zone) {
@@ -723,12 +861,14 @@ object GameCatalog {
             PortalDef("p_to_forest", ZoneId.EMERALD_FOREST, "بوابة غابة الزمرد", 0f, -30f, 0f, 20f),
             PortalDef("p_to_canyon", ZoneId.EMBER_CANYON, "بوابة وادي النار", 30f, -14f, 0f, 24f),
             PortalDef("p_to_snow", ZoneId.SNOW_VILLAGE, "بوابة القرية الثلجية", -30f, -14f, 0f, 16f),
-            PortalDef("p_to_dungeon", ZoneId.ROMINA_DUNGEON, "بوابة سرداب رومينا", 0f, 25f, 0f, -2.5f)
+            PortalDef("p_to_dungeon", ZoneId.ROMINA_DUNGEON, "بوابة سرداب رومينا", 0f, 25f, 0f, -2.5f),
+            PortalDef("p_to_ice_cave", ZoneId.ICE_CAVE, "حفرة كهف الجليد", -22f, 16f, 0f, 18f)
         )
         ZoneId.EMERALD_FOREST -> listOf(
             PortalDef("p_f_to_romina", ZoneId.ROMINA, "العودة إلى رومينا", 0f, 26f, 0f, -24f),
             PortalDef("p_f_to_canyon", ZoneId.EMBER_CANYON, "بوابة وادي النار", 0f, -30f, 0f, 24f),
-            PortalDef("p_f_to_castle", ZoneId.EMERALD_CASTLE, "بوابة قلعة الزمرد", 22f, -14f, 0f, 24f)
+            PortalDef("p_f_to_castle", ZoneId.EMERALD_CASTLE, "بوابة قلعة الزمرد", 22f, -14f, 0f, 24f),
+            PortalDef("p_f_to_emerald_cave", ZoneId.EMERALD_CAVE, "كهف منجم الزمرد", -22f, -12f, 0f, 18f)
         )
         ZoneId.EMBER_CANYON -> listOf(
             PortalDef("p_c_to_romina", ZoneId.ROMINA, "العودة إلى رومينا", 0f, 30f, 23f, -14f),
@@ -751,6 +891,15 @@ object GameCatalog {
         ZoneId.ROMINA_DUNGEON -> listOf(
             PortalDef("p_d_to_romina", ZoneId.ROMINA, "العودة إلى رومينا", 6.2f, -2.2f, 0f, 20.5f)
         )
+        ZoneId.ICE_CAVE -> listOf(
+            PortalDef("p_ic_to_romina", ZoneId.ROMINA, "الصعود إلى رومينا", 0f, 22.0f, -17.8f, 15.2f)
+        )
+        ZoneId.EMERALD_CAVE -> listOf(
+            PortalDef("p_ec_to_forest", ZoneId.EMERALD_FOREST, "الخروج لغابة الزمرد", 0f, 22.0f, -17.8f, -10.5f)
+        )
+        ZoneId.FARM -> listOf(
+            PortalDef("p_farm_to_romina", ZoneId.ROMINA, "العودة إلى رومينا", 0f, 15.5f, 0f, 6f)
+        )
     }
 
     fun getXpForNextLevel(level: Int): Int = 100 + (level - 1) * 85 + (level - 1) * (level - 1) * 20
@@ -767,6 +916,7 @@ object GameCatalog {
     )
 
     fun getMonsterLevelRange(zone: ZoneId, type: MonsterType): IntRange = when (zone) {
+        ZoneId.FARM -> 1..1
         ZoneId.ROMINA -> when (type) {
             MonsterType.SHROOM -> 1..3
             MonsterType.WOLF -> 2..5
@@ -815,7 +965,20 @@ object GameCatalog {
             MonsterType.IMP -> 4..8
             MonsterType.EMBER_KNIGHT -> 6..12
             MonsterType.TREANT -> 12..18
+            MonsterType.RUNE_GOLEM -> 13..13
+            MonsterType.STONE_PLANT_GOLEM -> 15..15
+            MonsterType.ICE_GOLEM_BOSS -> 17..17
+            MonsterType.MAGMA_GOLEM -> 20..20
             else -> 4..10
+        }
+        ZoneId.ICE_CAVE -> when (type) {
+            MonsterType.ICE_MONSTER -> 11..15
+            else -> 11..15
+        }
+        ZoneId.EMERALD_CAVE -> when (type) {
+            MonsterType.STONE_GOLEM -> 8..12
+            MonsterType.IMP -> 7..10
+            else -> 8..12
         }
     }
 
@@ -837,6 +1000,38 @@ object GameCatalog {
                     xpReward = maxOf((curveXp * 3.5f).toInt(), 850),
                     goldMin = maxOf((curveGoldMin * 3.2f).toInt(), 380),
                     goldMax = maxOf((curveGoldMax * 3.2f).toInt(), 620)
+                )
+                MonsterType.MAGMA_GOLEM -> MonsterScaledStats(
+                    maxHp = maxOf((curveHp * 3.15f).toInt(), 2100),
+                    attack = maxOf((curveAtk * 1.85f).toInt(), 90),
+                    defense = maxOf((curveDef * 1.90f).toInt(), 36),
+                    xpReward = maxOf((curveXp * 3.4f).toInt(), 920),
+                    goldMin = maxOf((curveGoldMin * 3.1f).toInt(), 380),
+                    goldMax = maxOf((curveGoldMax * 3.1f).toInt(), 620)
+                )
+                MonsterType.ICE_GOLEM_BOSS -> MonsterScaledStats(
+                    maxHp = maxOf((curveHp * 2.85f).toInt(), 1650),
+                    attack = maxOf((curveAtk * 1.72f).toInt(), 76),
+                    defense = maxOf((curveDef * 1.82f).toInt(), 32),
+                    xpReward = maxOf((curveXp * 2.9f).toInt(), 680),
+                    goldMin = maxOf((curveGoldMin * 2.6f).toInt(), 280),
+                    goldMax = maxOf((curveGoldMax * 2.6f).toInt(), 430)
+                )
+                MonsterType.STONE_PLANT_GOLEM -> MonsterScaledStats(
+                    maxHp = maxOf((curveHp * 2.65f).toInt(), 1380),
+                    attack = maxOf((curveAtk * 1.66f).toInt(), 66),
+                    defense = maxOf((curveDef * 1.78f).toInt(), 28),
+                    xpReward = maxOf((curveXp * 2.7f).toInt(), 560),
+                    goldMin = maxOf((curveGoldMin * 2.4f).toInt(), 220),
+                    goldMax = maxOf((curveGoldMax * 2.4f).toInt(), 350)
+                )
+                MonsterType.RUNE_GOLEM -> MonsterScaledStats(
+                    maxHp = maxOf((curveHp * 2.45f).toInt(), 1120),
+                    attack = maxOf((curveAtk * 1.58f).toInt(), 58),
+                    defense = maxOf((curveDef * 1.72f).toInt(), 24),
+                    xpReward = maxOf((curveXp * 2.5f).toInt(), 460),
+                    goldMin = maxOf((curveGoldMin * 2.2f).toInt(), 180),
+                    goldMax = maxOf((curveGoldMax * 2.2f).toInt(), 290)
                 )
                 else -> MonsterScaledStats(
                     maxHp = maxOf((curveHp * 2.75f).toInt(), 980),
@@ -861,6 +1056,7 @@ object GameCatalog {
             MonsterType.LIZARD -> { hpMult = 1.15f; atkMult = 1.10f; defMult = 1.05f; rewardMult = 1.15f }
             MonsterType.EMBER_KNIGHT -> { hpMult = 1.25f; atkMult = 1.18f; defMult = 1.15f; rewardMult = 1.25f }
             MonsterType.VULKAROS -> { hpMult = 1.32f; atkMult = 1.24f; defMult = 1.22f; rewardMult = 1.30f }
+            MonsterType.STONE_GOLEM -> { hpMult = 1.26f; atkMult = 1.16f; defMult = 1.28f; rewardMult = 1.24f }
             MonsterType.MAGMA_HOUND -> { hpMult = 1.20f; atkMult = 1.15f; defMult = 1.10f; rewardMult = 1.20f }
             else -> { hpMult = 1.0f; atkMult = 1.0f; defMult = 1.0f; rewardMult = 1.0f }
         }

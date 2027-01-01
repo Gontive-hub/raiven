@@ -17,6 +17,9 @@ import com.example.game.AlchemyRecipe
 import com.example.game.CraftSkillId
 import com.example.game.CraftSkillProgress
 import com.example.game.EquipSlot
+import com.example.game.FarmCatalog
+import com.example.game.FarmPlotSlot
+import com.example.game.FarmPlotStage
 import com.example.game.ForgeMaterialDef
 import com.example.game.ForgeRecipe
 import com.example.game.GameCatalog
@@ -38,6 +41,7 @@ import com.example.game.PotionDef
 import com.example.game.PotionEffect
 import com.example.game.QUICK_SLOT_COUNT
 import com.example.game.ZoneId
+import com.example.ui.hasMiningPickaxe
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +68,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
     private val dropPrefs = application.getSharedPreferences("loot_drop_tracker", Context.MODE_PRIVATE)
     private val quickSlotPrefs = application.getSharedPreferences("quick_slots_prefs", Context.MODE_PRIVATE)
     private val craftSkillsPrefs = application.getSharedPreferences("craft_skills_prefs", Context.MODE_PRIVATE)
+    private val farmPrefs = application.getSharedPreferences("farm_plots_prefs", Context.MODE_PRIVATE)
     private val dropLock = Any()
     private var trackedHeroId = -1L
     private var weakCommonKills = 0
@@ -74,10 +79,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
     private var strongLegendaryKills = 0
     private var bossLegendaryKills = 0
     private var bossLegendaryTarget = 7
+    private var wolfTotalKills = 0
+    private var wolfFangCommonKills = 0
+    private var wolfFangCommonTarget = 1
+    private var wolfPeltCommonKills = 0
+    private var wolfPeltCommonTarget = 2
+    private var shroomTotalKills = 0
+    private var shroomDustCommonKills = 0
+    private var shroomDustCommonTarget = 1
+    private var nitrateWeakKills = 0
+    private var nitrateWeakTarget = 1
+    private var nitrateMedKills = 0
+    private var nitrateStrongKills = 0
+    private var greyHornKills = 0
+    private var greyHornTarget = 2
+    private var magmaFangKills = 0
+    private var magmaFangTarget = 2
+    private var fireClawKills = 0
+    private var fireClawTarget = 2
+    private var frozenClawKills = 0
+    private var frozenClawTarget = 2
+    private var batWingsKills = 0
+    private var batWingsTarget = 2
 
     val simulation = GameWorldSimulation(audio).also { sim ->
         sim.callbacks = this
         sim.lootDropResolver = { type -> rollTieredDropRarity(type) }
+        sim.monsterMaterialDropsResolver = { type -> rollMonsterMaterialDrops(type) }
     }
 
     val allHeroes: StateFlow<List<HeroSave>> = repository.allHeroes
@@ -115,6 +143,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
 
     private val _pendingAssignSlot = MutableStateFlow<Int?>(null)
     val pendingAssignSlot: StateFlow<Int?> = _pendingAssignSlot.asStateFlow()
+
+    private val _isPickaxeEquipped = MutableStateFlow(false)
+    val isPickaxeEquipped: StateFlow<Boolean> = _isPickaxeEquipped.asStateFlow()
 
     private val _craftSkills = MutableStateFlow<Map<CraftSkillId, CraftSkillProgress>>(
         CraftSkillId.entries.associateWith { CraftSkillProgress() }
@@ -173,6 +204,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         loadDropCountersForHero(hero.id)
         loadQuickSlotsForHero(hero.id)
         loadCraftSkillsForHero(hero.id)
+        loadFarmPlotsForHero(hero.id)
+        loadPickaxeEquipState(hero.id)
         _pendingAssignSlot.value = null
         val zone = ZoneId.fromId(hero.currentZoneId)
         simulation.isPreviewMode = false
@@ -193,6 +226,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             if (!quickSlotPrefs.getBoolean(forgeSeedKey, false)) {
                 repository.seedStarterForgePack(hero.id)
                 quickSlotPrefs.edit().putBoolean(forgeSeedKey, true).apply()
+            }
+            val pickaxeSeedKey = "pickaxe_seeded_h${hero.id}"
+            if (!quickSlotPrefs.getBoolean(pickaxeSeedKey, false)) {
+                val existingNow = repository.getInventoryOnce(hero.id)
+                if (existingNow.none { it.templateId == MiningAndSmithingCatalog.PICKAXE_TOOL_ID }) {
+                    MiningAndSmithingCatalog.materialById(MiningAndSmithingCatalog.PICKAXE_TOOL_ID)?.let { pick ->
+                        repository.adjustGenericMaterialStack(
+                            heroId = hero.id,
+                            itemId = pick.id,
+                            nameAr = pick.nameAr,
+                            rarity = pick.rarity,
+                            sellValue = pick.sellValue,
+                            delta = 1
+                        )
+                    }
+                }
+                quickSlotPrefs.edit().putBoolean(pickaxeSeedKey, true).apply()
             }
             val invList = repository.getInventoryOnce(hero.id)
             _inventory.value = invList
@@ -395,9 +445,42 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         simulation.harvestNearbyHerb()
     }
 
+    private fun loadPickaxeEquipState(heroId: Long) {
+        val equipped = craftSkillsPrefs.getBoolean("h${heroId}_pickaxe_equipped", false)
+        _isPickaxeEquipped.value = equipped
+        simulation.isPickaxeEquipped = equipped
+    }
+
+    fun toggleEquipPickaxe() {
+        val hero = _activeHero.value ?: return
+        if (!hasMiningPickaxe(_inventory.value)) {
+            showToast("اشترِ فأس التعدين أولاً من الحداد أو تاجر الكهف!")
+            return
+        }
+        val next = !_isPickaxeEquipped.value
+        _isPickaxeEquipped.value = next
+        simulation.isPickaxeEquipped = next
+        craftSkillsPrefs.edit().putBoolean("h${hero.id}_pickaxe_equipped", next).apply()
+        showToast(if (next) "تم تركيب فأس التعدين في يدك!" else "تمت إزالة فأس التعدين والعودة للسلاح")
+    }
+
     fun mineNearbyCrystal() {
         val miningLevel = _craftSkills.value[CraftSkillId.MINING]?.level ?: 1
-        simulation.mineNearbyCrystal(miningLevel)
+        val hasPickaxe = hasMiningPickaxe(_inventory.value)
+        if (!hasPickaxe) {
+            simulation.mineNearbyCrystal(miningLevel, hasPickaxe = false, isEquipped = false)
+            return
+        }
+        if (!_isPickaxeEquipped.value) {
+            // Smooth UX: tapping the mining action while owning the pickaxe equips it automatically on first tap or warns
+            toggleEquipPickaxe()
+            return
+        }
+        simulation.mineNearbyCrystal(miningLevel, hasPickaxe = true, isEquipped = true)
+    }
+
+    fun collectLootDrop(uid: Int? = null) {
+        simulation.collectLootDrop(uid)
     }
 
     private fun loadCraftSkillsForHero(heroId: Long) {
@@ -602,6 +685,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             _openPanel.value = GamePanel.SHOP
             return
         }
+        if (role == NpcRole.SEED_MERCHANT) {
+            _openPanel.value = GamePanel.SEED_SHOP
+            return
+        }
         val npcName = snap.nearbyNpcName ?: "دليل المهام"
         val qList = _quests.value
         val currentZone = snap.currentZone
@@ -672,7 +759,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             val herbDef = if (item.slotId == HERB_SLOT_ID) AlchemyCatalog.herbById(item.templateId) else null
             val dropDef = if (item.slotId == MATERIAL_SLOT_ID) AlchemyCatalog.dropById(item.templateId) else null
             val isGenericForgeOrCrystal = item.slotId == MATERIAL_SLOT_ID &&
-                (MiningAndSmithingCatalog.isCrystalId(item.templateId) || MiningAndSmithingCatalog.isForgeMaterialId(item.templateId))
+                (MiningAndSmithingCatalog.isCrystalId(item.templateId) ||
+                    MiningAndSmithingCatalog.isForgeMaterialId(item.templateId) ||
+                    FarmCatalog.isFarmItemId(item.templateId))
             val inv = when {
                 potionDef != null && item.atkBonus > 1 -> repository.adjustPotionStack(hero.id, potionDef, -1)
                 herbDef != null && item.atkBonus > 1 -> repository.adjustHerbStack(hero.id, herbDef, -1)
@@ -870,11 +959,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             zone == ZoneId.VOLCANO_ISLAND -> -16f to 10f
             zone == ZoneId.EMERALD_CASTLE -> 0f to 24f
             zone == ZoneId.ROMINA_DUNGEON -> 0f to -2.5f
+            zone == ZoneId.ICE_CAVE -> 0f to 18f
+            zone == ZoneId.EMERALD_CAVE -> 0f to 18f
+            zone == ZoneId.FARM -> 0f to 11.5f
             else -> 0f to 24f
         }
         simulation.isAutoHunt = false
         simulation.loadZone(zone, sx, sz)
-        if (zone == ZoneId.ROMINA_DUNGEON) simulation.heroYaw = 180f
+        if (zone == ZoneId.ROMINA_DUNGEON || zone == ZoneId.ICE_CAVE || zone == ZoneId.EMERALD_CAVE) simulation.heroYaw = 180f
         val updated = hero.copy(currentZoneId = zone.id, posX = sx, posZ = sz)
         commitHeroUpdate(updated)
         _openPanel.value = GamePanel.NONE
@@ -1025,6 +1117,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             strongLegendaryKills = dropPrefs.getInt("${p}str_l", 0)
             bossLegendaryKills = dropPrefs.getInt("${p}boss_k", 0)
             bossLegendaryTarget = dropPrefs.getInt("${p}boss_t", Random.nextInt(5, 11)).coerceIn(5, 10)
+            wolfTotalKills = dropPrefs.getInt("${p}wolf_tot", 0)
+            wolfFangCommonKills = dropPrefs.getInt("${p}wf_ck", 0)
+            wolfFangCommonTarget = dropPrefs.getInt("${p}wf_ct", Random.nextInt(1, 3)).coerceIn(1, 2)
+            wolfPeltCommonKills = dropPrefs.getInt("${p}wp_ck", 0)
+            wolfPeltCommonTarget = dropPrefs.getInt("${p}wp_ct", Random.nextInt(1, 3)).coerceIn(1, 2)
+            shroomTotalKills = dropPrefs.getInt("${p}shroom_tot", 0)
+            shroomDustCommonKills = dropPrefs.getInt("${p}sd_ck", 0)
+            shroomDustCommonTarget = dropPrefs.getInt("${p}sd_ct", Random.nextInt(1, 3)).coerceIn(1, 2)
+            nitrateWeakKills = dropPrefs.getInt("${p}nit_wk", 0)
+            nitrateWeakTarget = dropPrefs.getInt("${p}nit_wt", Random.nextInt(1, 3)).coerceIn(1, 2)
+            nitrateMedKills = dropPrefs.getInt("${p}nit_mk", 0)
+            nitrateStrongKills = dropPrefs.getInt("${p}nit_sk", 0)
+            greyHornKills = dropPrefs.getInt("${p}gh_k", 0)
+            greyHornTarget = dropPrefs.getInt("${p}gh_t", Random.nextInt(1, 3)).coerceIn(1, 2)
+            magmaFangKills = dropPrefs.getInt("${p}mf_k", 0)
+            magmaFangTarget = dropPrefs.getInt("${p}mf_t", Random.nextInt(1, 3)).coerceIn(1, 2)
+            fireClawKills = dropPrefs.getInt("${p}fc_k", 0)
+            fireClawTarget = dropPrefs.getInt("${p}fc_t", Random.nextInt(1, 3)).coerceIn(1, 2)
+            frozenClawKills = dropPrefs.getInt("${p}frz_k", 0)
+            frozenClawTarget = dropPrefs.getInt("${p}frz_t", Random.nextInt(1, 3)).coerceIn(1, 2)
+            batWingsKills = dropPrefs.getInt("${p}bw_k", 0)
+            batWingsTarget = dropPrefs.getInt("${p}bw_t", Random.nextInt(1, 3)).coerceIn(1, 2)
         }
     }
 
@@ -1040,6 +1154,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             .putInt("${p}str_l", strongLegendaryKills)
             .putInt("${p}boss_k", bossLegendaryKills)
             .putInt("${p}boss_t", bossLegendaryTarget)
+            .putInt("${p}wolf_tot", wolfTotalKills)
+            .putInt("${p}wf_ck", wolfFangCommonKills)
+            .putInt("${p}wf_ct", wolfFangCommonTarget)
+            .putInt("${p}wp_ck", wolfPeltCommonKills)
+            .putInt("${p}wp_ct", wolfPeltCommonTarget)
+            .putInt("${p}shroom_tot", shroomTotalKills)
+            .putInt("${p}sd_ck", shroomDustCommonKills)
+            .putInt("${p}sd_ct", shroomDustCommonTarget)
+            .putInt("${p}nit_wk", nitrateWeakKills)
+            .putInt("${p}nit_wt", nitrateWeakTarget)
+            .putInt("${p}nit_mk", nitrateMedKills)
+            .putInt("${p}nit_sk", nitrateStrongKills)
+            .putInt("${p}gh_k", greyHornKills)
+            .putInt("${p}gh_t", greyHornTarget)
+            .putInt("${p}mf_k", magmaFangKills)
+            .putInt("${p}mf_t", magmaFangTarget)
+            .putInt("${p}fc_k", fireClawKills)
+            .putInt("${p}fc_t", fireClawTarget)
+            .putInt("${p}frz_k", frozenClawKills)
+            .putInt("${p}frz_t", frozenClawTarget)
+            .putInt("${p}bw_k", batWingsKills)
+            .putInt("${p}bw_t", batWingsTarget)
             .apply()
     }
 
@@ -1096,6 +1232,131 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
             }
             saveDropCountersLocked()
             return result
+        }
+    }
+
+    /**
+     * Exact kill-based drop rules for 2D monster drop materials:
+     * - Common tier: every 1..2 kills.
+     * - Medium tier: once every 5 kills.
+     * - Rare tier: once every 10 kills.
+     * - Wolf Fang & Wolf Pelt drop from WOLF (Plains Wolf).
+     * - Mushroom Dust drops from SHROOM (Mushroom monster).
+     * - Nitrates drop from ALL monsters, matched to monster strength tier:
+     *   WEAK -> low nitrate (1..2 kills), MEDIUM -> medium nitrate (5 kills), STRONG/BOSS -> rare nitrate (10 kills).
+     */
+    private fun rollMonsterMaterialDrops(type: MonsterType): List<String> {
+        synchronized(dropLock) {
+            val drops = ArrayList<String>(4)
+            when (type) {
+                MonsterType.WOLF -> {
+                    wolfTotalKills += 1
+                    wolfFangCommonKills += 1
+                    if (wolfFangCommonKills >= wolfFangCommonTarget) {
+                        wolfFangCommonKills = 0
+                        wolfFangCommonTarget = Random.nextInt(1, 3)
+                        drops.add("drop_wolf_fang")
+                    }
+                    wolfPeltCommonKills += 1
+                    if (wolfPeltCommonKills >= wolfPeltCommonTarget) {
+                        wolfPeltCommonKills = 0
+                        wolfPeltCommonTarget = Random.nextInt(1, 3)
+                        drops.add("drop_wolf_pelt_low")
+                    }
+                    if (wolfTotalKills % 5 == 0) {
+                        drops.add("drop_wolf_fang_med")
+                        drops.add("drop_wolf_pelt_med")
+                    }
+                    if (wolfTotalKills % 10 == 0) {
+                        drops.add("drop_wolf_fang_rare")
+                        drops.add("drop_wolf_pelt_rare")
+                    }
+                }
+                MonsterType.SHROOM -> {
+                    shroomTotalKills += 1
+                    shroomDustCommonKills += 1
+                    if (shroomDustCommonKills >= shroomDustCommonTarget) {
+                        shroomDustCommonKills = 0
+                        shroomDustCommonTarget = Random.nextInt(1, 3)
+                        drops.add("drop_shroom_dust_low")
+                    }
+                    if (shroomTotalKills % 5 == 0) {
+                        drops.add("drop_shroom_dust_med")
+                    }
+                    if (shroomTotalKills % 10 == 0) {
+                        drops.add("drop_shroom_dust_rare")
+                    }
+                }
+                MonsterType.EMBER_KNIGHT -> {
+                    greyHornKills += 1
+                    if (greyHornKills >= greyHornTarget) {
+                        greyHornKills = 0
+                        greyHornTarget = Random.nextInt(1, 3)
+                        drops.add("drop_grey_horn")
+                    }
+                }
+                MonsterType.MAGMA_HOUND -> {
+                    magmaFangKills += 1
+                    if (magmaFangKills >= magmaFangTarget) {
+                        magmaFangKills = 0
+                        magmaFangTarget = Random.nextInt(1, 3)
+                        drops.add("drop_magma_fang")
+                    }
+                }
+                MonsterType.VULKAROS -> {
+                    fireClawKills += 1
+                    if (fireClawKills >= fireClawTarget) {
+                        fireClawKills = 0
+                        fireClawTarget = Random.nextInt(1, 3)
+                        drops.add("drop_fire_claw")
+                    }
+                }
+                MonsterType.ICE_MONSTER -> {
+                    frozenClawKills += 1
+                    if (frozenClawKills >= frozenClawTarget) {
+                        frozenClawKills = 0
+                        frozenClawTarget = Random.nextInt(1, 3)
+                        drops.add("drop_frozen_claw")
+                    }
+                }
+                MonsterType.IMP -> {
+                    batWingsKills += 1
+                    if (batWingsKills >= batWingsTarget) {
+                        batWingsKills = 0
+                        batWingsTarget = Random.nextInt(1, 3)
+                        drops.add("drop_bat_wings")
+                    }
+                }
+                else -> Unit
+            }
+
+            // Nitrates drop from ALL monsters scaled by strength tier
+            when (type.tier) {
+                MonsterTier.WEAK -> {
+                    nitrateWeakKills += 1
+                    if (nitrateWeakKills >= nitrateWeakTarget) {
+                        nitrateWeakKills = 0
+                        nitrateWeakTarget = Random.nextInt(1, 3)
+                        drops.add("drop_nitrate_low")
+                    }
+                }
+                MonsterTier.MEDIUM -> {
+                    nitrateMedKills += 1
+                    if (nitrateMedKills >= 5) {
+                        nitrateMedKills = 0
+                        drops.add("drop_nitrate_med")
+                    }
+                }
+                MonsterTier.STRONG, MonsterTier.BOSS -> {
+                    nitrateStrongKills += 1
+                    if (nitrateStrongKills >= 10) {
+                        nitrateStrongKills = 0
+                        drops.add("drop_nitrate_rare")
+                    }
+                }
+            }
+            saveDropCountersLocked()
+            return drops
         }
     }
 
@@ -1166,7 +1427,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
         viewModelScope.launch {
             val inv = repository.adjustMaterialStack(hero.id, def, 1)
             _inventory.value = inv
-            showToast("غنيمة كيمياء: +1 ${def.nameAr}!")
+            when (def.rarity) {
+                ItemRarity.EPIC, ItemRarity.LEGENDARY -> {
+                    audio.playLevelUp()
+                    showToast("إسقاط نادر! +1 ${def.nameAr}")
+                }
+                ItemRarity.RARE -> showToast("إسقاط متوسط: +1 ${def.nameAr}!")
+                else -> showToast("تم جمع +1 ${def.nameAr}")
+            }
         }
     }
 
@@ -1190,6 +1458,196 @@ class GameViewModel(application: Application) : AndroidViewModel(application), S
                 showToast("مبروك! +1 ${def.nameAr} وارتقى مستوى التعدين إلى $newLvl")
             } else {
                 showToast("تم تعدين +1 ${def.nameAr} (+${def.xpReward} خبرة تعدين)")
+            }
+        }
+    }
+
+    // --- Farming System ---
+
+    private fun loadFarmPlotsForHero(heroId: Long) {
+        val nowMs = System.currentTimeMillis()
+        val loaded = FarmCatalog.plotCoords.mapIndexed { idx, (px, pz) ->
+            val prefix = "h${heroId}_p${idx}_"
+            val stageName = farmPrefs.getString("${prefix}stage", FarmPlotStage.EMPTY.name)
+            val rawStage = runCatching { FarmPlotStage.valueOf(stageName ?: FarmPlotStage.EMPTY.name) }
+                .getOrDefault(FarmPlotStage.EMPTY)
+            val cropId = farmPrefs.getString("${prefix}crop", null)?.takeIf { FarmCatalog.cropById(it) != null }
+            val plantedAtMs = farmPrefs.getLong("${prefix}atMs", 0L)
+            val slot = FarmPlotSlot(
+                index = idx,
+                x = px,
+                z = pz,
+                stage = if ((rawStage == FarmPlotStage.GROWING || rawStage == FarmPlotStage.READY) && cropId == null) {
+                    FarmPlotStage.TILLED
+                } else rawStage,
+                cropId = if (rawStage == FarmPlotStage.GROWING || rawStage == FarmPlotStage.READY) cropId else null,
+                plantedAtMs = if (rawStage == FarmPlotStage.GROWING || rawStage == FarmPlotStage.READY) plantedAtMs else 0L
+            )
+            if (slot.stage == FarmPlotStage.GROWING && slot.remainingSec(nowMs) <= 0L) {
+                slot.copy(stage = FarmPlotStage.READY)
+            } else slot
+        }
+        simulation.setFarmPlots(loaded)
+    }
+
+    private fun persistFarmPlot(heroId: Long, plotIndex: Int, stage: FarmPlotStage, cropId: String?, plantedAtMs: Long) {
+        val prefix = "h${heroId}_p${plotIndex}_"
+        farmPrefs.edit()
+            .putString("${prefix}stage", stage.name)
+            .apply {
+                if (cropId != null) putString("${prefix}crop", cropId) else remove("${prefix}crop")
+            }
+            .putLong("${prefix}atMs", plantedAtMs)
+            .apply()
+    }
+
+    fun tillFarmPlot() {
+        simulation.tillFarmPlot()
+    }
+
+    fun plantSeed(seedId: String) {
+        val crop = FarmCatalog.cropBySeedId(seedId) ?: return
+        val farmingLvl = _craftSkills.value[CraftSkillId.FARMING]?.level ?: 1
+        if (farmingLvl < crop.requiredFarmingLevel) {
+            showToast("يتطلب مستوى زراعة ${crop.requiredFarmingLevel} لزراعة ${crop.nameAr}")
+            return
+        }
+        val have = _inventory.value.firstOrNull { it.slotId == MATERIAL_SLOT_ID && it.templateId == seedId }?.atkBonus ?: 0
+        if (have <= 0) {
+            showToast("لا تملك ${crop.seedNameAr}! اشترها من تاجر البذور")
+            return
+        }
+        simulation.plantSeedOnFarmPlot(seedId)
+    }
+
+    fun harvestFarmPlot() {
+        simulation.harvestFarmPlot()
+    }
+
+    fun buySeed(seedId: String, quantity: Int = 1) {
+        val hero = _activeHero.value ?: return
+        val crop = FarmCatalog.cropBySeedId(seedId) ?: return
+        val farmingLvl = _craftSkills.value[CraftSkillId.FARMING]?.level ?: 1
+        if (farmingLvl < crop.requiredFarmingLevel) {
+            showToast("افتح ${crop.seedNameAr} عند مستوى زراعة ${crop.requiredFarmingLevel}")
+            return
+        }
+        val qty = quantity.coerceAtLeast(1)
+        val totalCost = crop.seedCost * qty
+        if (hero.gold < totalCost) {
+            showToast("تحتاج إلى $totalCost ذهب لشراء $qty× ${crop.seedNameAr}")
+            return
+        }
+        viewModelScope.launch {
+            val inv = repository.adjustGenericMaterialStack(
+                heroId = hero.id,
+                itemId = crop.seedId,
+                nameAr = crop.seedNameAr,
+                rarity = crop.rarity,
+                sellValue = (crop.seedCost / 2).coerceAtLeast(1),
+                delta = qty
+            )
+            _inventory.value = inv
+            val updated = hero.copy(gold = hero.gold - totalCost)
+            audio.playGold()
+            commitHeroUpdate(updated, inv)
+            showToast("تم شراء $qty× ${crop.seedNameAr}")
+        }
+    }
+
+    fun sellFarmCrop(cropId: String, sellAll: Boolean = true) {
+        val hero = _activeHero.value ?: return
+        val crop = FarmCatalog.cropById(cropId) ?: return
+        val have = _inventory.value.firstOrNull { it.slotId == MATERIAL_SLOT_ID && it.templateId == cropId }?.atkBonus ?: 0
+        if (have <= 0) {
+            showToast("لا تملك ${crop.nameAr} للبيع")
+            return
+        }
+        val qty = if (sellAll) have else 1
+        val earned = qty * crop.cropSellValue
+        viewModelScope.launch {
+            val inv = repository.adjustGenericMaterialStack(
+                heroId = hero.id,
+                itemId = crop.id,
+                nameAr = crop.nameAr,
+                rarity = crop.rarity,
+                sellValue = crop.cropSellValue,
+                delta = -qty
+            )
+            _inventory.value = inv
+            val updated = hero.copy(gold = hero.gold + earned)
+            audio.playGold()
+            commitHeroUpdate(updated, inv)
+            showToast("تم بيع $qty× ${crop.nameAr} مقابل $earned ذهب")
+        }
+    }
+
+    private fun farmLevelUpMessage(newLevel: Int): String {
+        val unlocked = FarmCatalog.crops.firstOrNull { it.requiredFarmingLevel == newLevel }
+        return if (unlocked != null) {
+            "مبروك! ارتقى مستوى الزراعة إلى $newLevel • فُتحت ${unlocked.seedNameAr}!"
+        } else {
+            "مبروك! ارتقى مستوى الزراعة إلى $newLevel"
+        }
+    }
+
+    override fun onFarmPlotTilled(plotIndex: Int) {
+        val hero = _activeHero.value ?: return
+        persistFarmPlot(hero.id, plotIndex, FarmPlotStage.TILLED, null, 0L)
+        val leveledUp = addCraftSkillXp(CraftSkillId.FARMING, FarmCatalog.TILL_XP)
+        if (leveledUp) {
+            val newLvl = _craftSkills.value[CraftSkillId.FARMING]?.level ?: 1
+            showToast(farmLevelUpMessage(newLvl))
+        } else {
+            showToast("تم حرث المربع (+${FarmCatalog.TILL_XP} خبرة زراعة)")
+        }
+    }
+
+    override fun onFarmPlotPlanted(plotIndex: Int, cropId: String) {
+        val hero = _activeHero.value ?: return
+        val crop = FarmCatalog.cropById(cropId) ?: return
+        val nowMs = System.currentTimeMillis()
+        persistFarmPlot(hero.id, plotIndex, FarmPlotStage.GROWING, crop.id, nowMs)
+        viewModelScope.launch {
+            val inv = repository.adjustGenericMaterialStack(
+                heroId = hero.id,
+                itemId = crop.seedId,
+                nameAr = crop.seedNameAr,
+                rarity = crop.rarity,
+                sellValue = (crop.seedCost / 2).coerceAtLeast(1),
+                delta = -1
+            )
+            _inventory.value = inv
+            val leveledUp = addCraftSkillXp(CraftSkillId.FARMING, FarmCatalog.PLANT_XP)
+            if (leveledUp) {
+                val newLvl = _craftSkills.value[CraftSkillId.FARMING]?.level ?: 1
+                showToast(farmLevelUpMessage(newLvl))
+            } else {
+                showToast("تمت زراعة ${crop.nameAr} (+${FarmCatalog.PLANT_XP} خبرة زراعة)")
+            }
+        }
+    }
+
+    override fun onFarmPlotHarvested(plotIndex: Int, cropId: String) {
+        val hero = _activeHero.value ?: return
+        val crop = FarmCatalog.cropById(cropId) ?: return
+        persistFarmPlot(hero.id, plotIndex, FarmPlotStage.TILLED, null, 0L)
+        viewModelScope.launch {
+            val inv = repository.adjustGenericMaterialStack(
+                heroId = hero.id,
+                itemId = crop.id,
+                nameAr = crop.nameAr,
+                rarity = crop.rarity,
+                sellValue = crop.cropSellValue,
+                delta = 1
+            )
+            _inventory.value = inv
+            val leveledUp = addCraftSkillXp(CraftSkillId.FARMING, crop.harvestXp)
+            if (leveledUp) {
+                val newLvl = _craftSkills.value[CraftSkillId.FARMING]?.level ?: 1
+                showToast(farmLevelUpMessage(newLvl))
+            } else {
+                showToast("تم حصاد +1 ${crop.nameAr} (+${crop.harvestXp} خبرة زراعة)")
             }
         }
     }

@@ -118,6 +118,10 @@ fun GamePanelOverlay(
     onEnhanceEquippedItem: (InventoryItem) -> Unit = {},
     activeNpcQuestId: String? = null,
     activeNpcName: String = "",
+    isPickaxeEquipped: Boolean = false,
+    onToggleEquipPickaxe: () -> Unit = {},
+    onBuySeed: (String, Int) -> Unit = { _, _ -> },
+    onSellCrop: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(enabled = panel != GamePanel.NONE, onBack = onClose)
@@ -173,6 +177,8 @@ fun GamePanelOverlay(
             onUsePotion = onUsePotion,
             craftSkills = craftSkills,
             onCraftAlchemyPotion = onCraftAlchemyPotion,
+            isPickaxeEquipped = isPickaxeEquipped,
+            onToggleEquipPickaxe = onToggleEquipPickaxe,
             modifier = modifier
         )
         return
@@ -190,6 +196,19 @@ fun GamePanelOverlay(
             onCraftForgeMaterial = onCraftForgeMaterial,
             onEnhanceEquippedItem = onEnhanceEquippedItem,
             onSellItem = onSellItem,
+            onClose = onClose,
+            modifier = modifier
+        )
+        return
+    }
+
+    if (panel == GamePanel.SEED_SHOP) {
+        SeedShopOverlay(
+            hero = hero,
+            inventory = inventory,
+            craftSkills = craftSkills,
+            onBuySeed = onBuySeed,
+            onSellCrop = onSellCrop,
             onClose = onClose,
             modifier = modifier
         )
@@ -614,6 +633,9 @@ private fun MapPanelBody(
                 zone == ZoneId.EMERALD_CASTLE -> EmeraldLife
                 zone == ZoneId.EMBER_CANYON || zone == ZoneId.VOLCANO_ISLAND -> CrimsonHp
                 zone == ZoneId.SNOW_VILLAGE || zone == ZoneId.WINTER_VILLAGE -> ArcaneCyan
+                zone == ZoneId.ICE_CAVE -> Color(0xFF38BDF8)
+                zone == ZoneId.EMERALD_CAVE -> Color(0xFF10B981)
+                zone == ZoneId.FARM -> Color(0xFF84CC16)
                 zone.isRominaDungeon -> SunGold
                 else -> ArcaneCyan
             }

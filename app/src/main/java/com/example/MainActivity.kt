@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
                 val craftSkills by viewModel.craftSkills.collectAsStateWithLifecycle()
                 val activeNpcQuestId by viewModel.activeNpcQuestId.collectAsStateWithLifecycle()
                 val activeNpcName by viewModel.activeNpcName.collectAsStateWithLifecycle()
+                val isPickaxeEquipped by viewModel.isPickaxeEquipped.collectAsStateWithLifecycle()
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Live 3D OpenGL World always running behind menus & HUD!
@@ -95,7 +96,13 @@ class MainActivity : ComponentActivity() {
                                     onQuickSlotClick = viewModel::useQuickSlot,
                                     onQuickSlotLongClick = viewModel::clearQuickSlot,
                                     onHarvestHerb = viewModel::harvestNearbyHerb,
-                                    onMineCrystal = viewModel::mineNearbyCrystal
+                                    onMineCrystal = viewModel::mineNearbyCrystal,
+                                    onCollectLoot = viewModel::collectLootDrop,
+                                    isPickaxeEquipped = isPickaxeEquipped,
+                                    onTillFarmPlot = viewModel::tillFarmPlot,
+                                    onPlantSeed = viewModel::plantSeed,
+                                    onHarvestFarmPlot = viewModel::harvestFarmPlot,
+                                    onOpenSeedShop = { viewModel.setPanel(GamePanel.SEED_SHOP) }
                                 )
 
                                 if (openPanel != GamePanel.NONE) {
@@ -126,7 +133,11 @@ class MainActivity : ComponentActivity() {
                                         onCraftForgeMaterial = viewModel::craftForgeMaterial,
                                         onEnhanceEquippedItem = viewModel::enhanceEquippedItem,
                                         activeNpcQuestId = activeNpcQuestId,
-                                        activeNpcName = activeNpcName
+                                        activeNpcName = activeNpcName,
+                                        isPickaxeEquipped = isPickaxeEquipped,
+                                        onToggleEquipPickaxe = viewModel::toggleEquipPickaxe,
+                                        onBuySeed = viewModel::buySeed,
+                                        onSellCrop = { cropId -> viewModel.sellFarmCrop(cropId, sellAll = true) }
                                     )
                                 }
                             }

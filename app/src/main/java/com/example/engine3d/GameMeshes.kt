@@ -11,10 +11,13 @@ class GameMeshes {
     // Shared primitives
     val skyDome: Mesh = buildSkyDome()
     val unitSphere: Mesh = MeshBuilder().apply { addSphere(0f, 0f, 0f, 1f, 1f, 1f, 10, 14, 1f, 1f, 1f) }.build()
+    val cubeMesh: Mesh = MeshBuilder().apply { addBox(0f, 0f, 0f, 1f, 1f, 1f, 1f, 1f, 1f) }.build()
     val shadowDisc: Mesh = MeshBuilder().apply { addDisc(0f, 0.04f, 0f, 1f, 22, 0.05f, 0.08f, 0.14f, 0.42f) }.build()
     val ringFlat: Mesh = MeshBuilder().apply { addRing(0f, 0.06f, 0f, 0.72f, 1.0f, 32, 1f, 1f, 1f, 0.9f) }.build()
     val auraRuneRing: Mesh = buildAuraRuneRing()
     val portalRing: Mesh = buildPortalRing()
+    val pitVoidDisc: Mesh = buildPitVoidDisc()
+    val pitCraterRim: Mesh = buildPitCraterRim()
     val crystalShard: Mesh = buildCrystalCluster()
     val floatingIsland: Mesh = buildFloatingIsland()
 
@@ -302,6 +305,58 @@ class GameMeshes {
         for (i in 0 until segs) {
             val a = 2.0 * PI * i / segs
             addBox(cos(a).toFloat() * r, 2.35f + sin(a).toFloat() * r, 0f, 0.26f, 0.26f, 0.18f, 0.28f, 0.96f, 1.0f)
+        }
+    }.build()
+
+    private fun buildPitVoidDisc(): Mesh = MeshBuilder().apply {
+        // Solid opaque abyssal hole floor so terrain never bleeds through the pit center
+        addDisc(0f, 0.06f, 0f, 2.15f, 32, 0.01f, 0.02f, 0.06f, 1.0f)
+        addDisc(0f, 0.075f, 0f, 1.65f, 28, 0.005f, 0.01f, 0.03f, 1.0f)
+    }.build()
+
+    private fun buildPitCraterRim(): Mesh = MeshBuilder().apply {
+        val segs = 28
+        for (i in 0 until segs) {
+            val a0 = 2.0 * PI * i / segs
+            val a1 = 2.0 * PI * (i + 1) / segs
+            val c0 = cos(a0).toFloat(); val s0 = sin(a0).toFloat()
+            val c1 = cos(a1).toFloat(); val s1 = sin(a1).toFloat()
+
+            // Natural rocky rim height modulation
+            val h0 = 0.50f + 0.11f * sin(a0 * 3.0 + 0.4).toFloat() + 0.06f * cos(a0 * 7.0).toFloat()
+            val h1 = 0.50f + 0.11f * sin(a1 * 3.0 + 0.4).toFloat() + 0.06f * cos(a1 * 7.0).toFloat()
+
+            val rOuter = 3.55f
+            val rCrestOut = 2.48f
+            val rCrestIn = 2.08f
+            val rBottom = 1.68f
+
+            // Outer frosty slate crater slope (rising from ground y=-0.04 to rim crest h)
+            vertex(c0 * rOuter, -0.04f, s0 * rOuter, c0 * 0.4f, 0.9f, s0 * 0.4f, 0.36f, 0.44f, 0.52f, 1f)
+            vertex(c0 * rCrestOut, h0, s0 * rCrestOut, c0 * 0.3f, 0.95f, s0 * 0.3f, 0.64f, 0.78f, 0.90f, 1f)
+            vertex(c1 * rCrestOut, h1, s1 * rCrestOut, c1 * 0.3f, 0.95f, s1 * 0.3f, 0.64f, 0.78f, 0.90f, 1f)
+
+            vertex(c0 * rOuter, -0.04f, s0 * rOuter, c0 * 0.4f, 0.9f, s0 * 0.4f, 0.36f, 0.44f, 0.52f, 1f)
+            vertex(c1 * rCrestOut, h1, s1 * rCrestOut, c1 * 0.3f, 0.95f, s1 * 0.3f, 0.64f, 0.78f, 0.90f, 1f)
+            vertex(c1 * rOuter, -0.04f, s1 * rOuter, c1 * 0.4f, 0.9f, s1 * 0.4f, 0.36f, 0.44f, 0.52f, 1f)
+
+            // Frosted rim lip crest
+            vertex(c0 * rCrestOut, h0, s0 * rCrestOut, 0f, 1f, 0f, 0.78f, 0.90f, 0.98f, 1f)
+            vertex(c0 * rCrestIn, h0 - 0.05f, s0 * rCrestIn, -c0 * 0.25f, 0.95f, -s0 * 0.25f, 0.24f, 0.36f, 0.48f, 1f)
+            vertex(c1 * rCrestIn, h1 - 0.05f, s1 * rCrestIn, -c1 * 0.25f, 0.95f, -s1 * 0.25f, 0.24f, 0.36f, 0.48f, 1f)
+
+            vertex(c0 * rCrestOut, h0, s0 * rCrestOut, 0f, 1f, 0f, 0.78f, 0.90f, 0.98f, 1f)
+            vertex(c1 * rCrestIn, h1 - 0.05f, s1 * rCrestIn, -c1 * 0.25f, 0.95f, -s1 * 0.25f, 0.24f, 0.36f, 0.48f, 1f)
+            vertex(c1 * rCrestOut, h1, s1 * rCrestOut, 0f, 1f, 0f, 0.78f, 0.90f, 0.98f, 1f)
+
+            // Steep dark inward pit wall descending into the abyssal hole
+            vertex(c0 * rCrestIn, h0 - 0.05f, s0 * rCrestIn, -c0 * 0.85f, 0.5f, -s0 * 0.85f, 0.08f, 0.14f, 0.24f, 1f)
+            vertex(c0 * rBottom, 0.05f, s0 * rBottom, -c0 * 0.9f, 0.4f, -s0 * 0.9f, 0.01f, 0.02f, 0.06f, 1f)
+            vertex(c1 * rBottom, 0.05f, s1 * rBottom, -c1 * 0.9f, 0.4f, -s1 * 0.9f, 0.01f, 0.02f, 0.06f, 1f)
+
+            vertex(c0 * rCrestIn, h0 - 0.05f, s0 * rCrestIn, -c0 * 0.85f, 0.5f, -s0 * 0.85f, 0.08f, 0.14f, 0.24f, 1f)
+            vertex(c1 * rBottom, 0.05f, s1 * rBottom, -c1 * 0.9f, 0.4f, -s1 * 0.9f, 0.01f, 0.02f, 0.06f, 1f)
+            vertex(c1 * rCrestIn, h1 - 0.05f, s1 * rCrestIn, -c1 * 0.85f, 0.5f, -s1 * 0.85f, 0.08f, 0.14f, 0.24f, 1f)
         }
     }.build()
 
